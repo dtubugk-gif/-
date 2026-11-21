@@ -143,8 +143,12 @@ class ScreenshotTest {
         installFont()
         org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
         org.robolectric.shadows.ShadowBuild.setBrand("samsung")
-        val a = Robolectric.buildActivity(PhoneFontActivity::class.java).setup().get()
-        snapshot(a.window.decorView.rootView, 1080, 3000, "phone_font_samsung.png", Ui.BG)
+        for ((sdk, name) in listOf(36 to "phone_font_samsung_oneui8.png", 37 to "phone_font_samsung_oneui9.png")) {
+            org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build.VERSION::class.java, "SDK_INT", sdk)
+            val a = Robolectric.buildActivity(PhoneFontActivity::class.java).setup().get()
+            org.robolectric.util.ReflectionHelpers.setStaticField(android.os.Build.VERSION::class.java, "SDK_INT", 34)
+            snapshot(a.window.decorView.rootView, 1080, 4200, name, Ui.BG)
+        }
     }
 
     @Test

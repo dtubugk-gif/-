@@ -17,7 +17,7 @@ Android doesn't let any app change the system font by itself, so the app saves y
 
 | Phone | How |
 |---|---|
-| Samsung | Use **zFont 3** with your font from *Download › FontMaker*, then pick it in Settings › Display › Font size and style. Samsung's 2026 updates started blocking custom fonts, and zFont's workaround for One UI 8+ is experimental. |
+| Samsung (e.g. Galaxy S23+) | Uses **zFont 3**. The app picks the steps for your One UI version. One UI 8/8.5 uses zFont's "One UI 8 (Experimental)" option, so back up first. One UI 9 uses a Samsung Cloud backup-and-restore trick with the Samsung Sans font. Samsung's 2026 updates started blocking custom fonts, so these workarounds could stop working. |
 | Xiaomi / Redmi / Poco | **Font2MTZ** turns the font into a theme for the Themes app. **Zyper** stops HyperOS from switching it back. |
 | Oppo, Realme, OnePlus, Vivo, Huawei, Honor | Usually **zFont 3** works. |
 | Pixel and other standard Android | Not possible without rooting the phone. |

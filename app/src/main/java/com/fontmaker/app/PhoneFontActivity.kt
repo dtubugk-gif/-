@@ -86,16 +86,7 @@ class PhoneFontActivity : Activity() {
         // 2. Brand-specific steps
         val stepsCard = card(Ui.label(this, "Step B · Turn it on (${brandName()})", 18f, Ui.TEXT, bold = true))
         when (brand) {
-            Brand.SAMSUNG -> {
-                stepsCard.addView(step(1, "Install the free app “zFont 3” from the Play Store."))
-                stepsCard.addView(step(2, "Open zFont 3, tap Local (or the + button), and pick your font from Download › FontMaker."))
-                stepsCard.addView(step(3, "Choose the install option for your One UI version. On One UI 8 or newer, zFont uses an experimental method that needs your Samsung account."))
-                stepsCard.addView(step(4, "Then go to Settings › Display › Font size and style › Font style and pick your font."))
-                stepsCard.addView(full(Ui.label(this,
-                    "Heads-up: Samsung's 2026 updates started blocking custom fonts. zFont has a workaround, but a future Samsung update could stop it working.",
-                    13f, Ui.TEXT_SOFT), 10))
-                stepsCard.addView(full(Ui.button(this, "Get zFont 3") { openStore(search = "zFont 3") }, 14))
-            }
+            Brand.SAMSUNG -> samsungSteps(stepsCard)
             Brand.XIAOMI -> {
                 stepsCard.addView(step(1, "Install the free app “Font2MTZ” from the Play Store."))
                 stepsCard.addView(step(2, "In Font2MTZ, pick your font from Download › FontMaker. It makes a theme file from it."))
@@ -141,6 +132,58 @@ class PhoneFontActivity : Activity() {
             setBackgroundColor(Ui.BG)
             addView(col)
         }
+    }
+
+    private fun warn(text: String) = full(Ui.label(this, text, 13f, 0xFFB06000.toInt(), bold = true), 10)
+    private fun note(text: String) = full(Ui.label(this, text, 13f, Ui.TEXT_SOFT), 10)
+
+    /** Samsung blocks custom fonts differently on each One UI version, so the steps depend on it. */
+    private fun samsungSteps(c: LinearLayout) {
+        val sdk = Build.VERSION.SDK_INT
+        val oneUi = when {
+            sdk >= 37 -> "One UI 9"
+            sdk == 36 -> "One UI 8 / 8.5"
+            else -> "One UI 7 or older"
+        }
+        val android = if (sdk >= 33) (sdk - 20).toString() else Build.VERSION.RELEASE
+        c.addView(full(Ui.label(this, "Your phone: Android $android → $oneUi", 14f, Ui.PRIMARY, bold = true), 6))
+        c.addView(full(Ui.button(this, "Check my One UI version", primary = false) {
+            startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS))
+        }, 8))
+        c.addView(note("Shown under Software information › One UI version."))
+
+        when {
+            sdk >= 37 -> {
+                c.addView(warn("One UI 9 only allows this through a backup-and-restore trick. Follow the steps in order."))
+                c.addView(step(1, "Make sure you're signed in to your Samsung account (Settings › Accounts and backup › Manage accounts)."))
+                c.addView(step(2, "In the Galaxy Store, install the free “Samsung Sans” font, then pick it in Settings › Display › Font size and style › Font style."))
+                c.addView(step(3, "Settings › Accounts and backup › Back up data. Untick everything except “Settings”, then tap Back up now."))
+                c.addView(step(4, "Open zFont 3 (version 3.9.2.3 or newer) › Local tab › + button › pick your font from Download › FontMaker."))
+                c.addView(step(5, "Tap Apply › “Auto (Recommended)”, then tap Install."))
+                c.addView(step(6, "Back in Font style, choose “Default”."))
+                c.addView(step(7, "Settings › Accounts and backup › Restore data. Tick only “Settings” and tap Restore."))
+                c.addView(step(8, "When it reaches 100%, DON'T restart. Just press Home. Your handwriting should now be the phone font."))
+                c.addView(note("If it switches back after a restart: set Font style to Default, delete your old backups in Samsung Cloud, and repeat from step 2."))
+            }
+            sdk == 36 -> {
+                c.addView(warn("Back up your phone first. This method is experimental, and in rare cases it can make the phone get stuck restarting."))
+                c.addView(step(1, "Make sure you're signed in to your Samsung account."))
+                c.addView(step(2, "Install “zFont 3” (version 3.9.2.2 or newer)."))
+                c.addView(step(3, "Open zFont 3 › Local tab › + button › pick your font from Download › FontMaker."))
+                c.addView(step(4, "In the preview, tap the ✓ button and choose “One UI 8 (Experimental)”."))
+                c.addView(step(5, "Tap Create. If it asks you to install a helper app (zFile), install it, then tap Create again."))
+                c.addView(step(6, "Go to Settings › Display › Font size and style › Font style and pick your font."))
+                c.addView(note("The first restart afterwards can be slow. That's normal for this method."))
+            }
+            else -> {
+                c.addView(step(1, "Install the free app “zFont 3”."))
+                c.addView(step(2, "Open zFont 3 › Local tab › + button › pick your font from Download › FontMaker."))
+                c.addView(step(3, "Tap Apply and follow zFont's steps for Samsung."))
+                c.addView(step(4, "Go to Settings › Display › Font size and style › Font style and pick your font."))
+            }
+        }
+        c.addView(note("If the Play Store version of zFont 3 is older than the version above, its developer posts newer versions on the zFont GitHub page. Samsung updates have blocked these methods before and could again."))
+        c.addView(full(Ui.button(this, "Get zFont 3") { openStore(pkg = "com.htetznaing.zfont2") }, 14))
     }
 
     private fun detectBrand(): Brand {
