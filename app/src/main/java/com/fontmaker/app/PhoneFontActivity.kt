@@ -1,0 +1,253 @@
+package com.fontmaker.app
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.ClipData
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Bundle
+import android.os.Environment
+import android.provider.MediaStore
+import android.provider.Settings
+import android.view.View
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import android.widget.Toast
+
+/**
+ * Helps turn your handwriting into the phone's own font.
+ * Android doesn't let apps change the system font, so this saves the .ttf where font
+ * tools can find it and walks you through the steps for your phone's brand.
+ */
+class PhoneFontActivity : Activity() {
+    private lateinit var store: FontStore
+    private lateinit var font: HandFont
+    private lateinit var savedLabel: TextView
+
+    private fun dp(v: Int) = Ui.dpi(this, v)
+
+    enum class Brand { SAMSUNG, XIAOMI, ZFONT_SUPPORTED, STOCK }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        store = FontStore(this)
+        font = store.active()
+        setContentView(buildUi())
+    }
+
+    private fun card(vararg children: View) = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        background = Ui.rounded(Ui.SURFACE, Ui.dp(context, 20f))
+        setPadding(dp(18), dp(18), dp(18), dp(18))
+        children.forEach { addView(it) }
+    }
+
+    private fun full(v: View, top: Int = 10) = v.apply {
+        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(top) }
+    }
+
+    private fun step(n: Int, text: String) = full(Ui.label(this, "$n.  $text", 15f, Ui.TEXT), 8)
+
+    private fun buildUi(): View {
+        val brand = detectBrand()
+        val col = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(20), dp(16), dp(32))
+        }
+        col.addView(Ui.label(this, "Use as phone font", 28f, Ui.TEXT, bold = true))
+        col.addView(Ui.label(
+            this,
+            "Make “${font.name}” the font your whole phone uses, so everything you type and read on your phone is in your handwriting.",
+            15f, Ui.TEXT_SOFT,
+        ))
+        col.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(16)) })
+
+        // 1. Save the font file
+        val missing = CharacterSet.ALL.size - font.drawnCount
+        val drawnNote = when {
+            font.drawnCount == 0 -> "You haven't drawn any letters yet. Draw your letters first."
+            missing > 0 -> "$missing characters aren't drawn yet. Draw them all first, because a phone font is used for everything on screen."
+            else -> "All characters are drawn. 🎉"
+        }
+        savedLabel = Ui.label(this, "", 14f, Ui.SUCCESS, bold = true)
+        val saveCard = card(
+            Ui.label(this, "Step A · Save your font file", 18f, Ui.TEXT, bold = true),
+            full(Ui.label(this, drawnNote, 14f, if (missing > 0) 0xFFB06000.toInt() else Ui.TEXT_SOFT), 6),
+        )
+        saveCard.addView(full(Ui.button(this, "Save font to Downloads") { saveFont() }, 14))
+        saveCard.addView(full(savedLabel, 8))
+        col.addView(saveCard)
+        col.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(16)) })
+
+        // 2. Brand-specific steps
+        val stepsCard = card(Ui.label(this, "Step B · Turn it on (${brandName()})", 18f, Ui.TEXT, bold = true))
+        when (brand) {
+            Brand.SAMSUNG -> {
+                stepsCard.addView(step(1, "Install the free app “zFont 3” from the Play Store."))
+                stepsCard.addView(step(2, "Open zFont 3, tap Local (or the + button), and pick your font from Download › FontMaker."))
+                stepsCard.addView(step(3, "Choose the install option for your One UI version. On One UI 8 or newer, zFont uses an experimental method that needs your Samsung account."))
+                stepsCard.addView(step(4, "Then go to Settings › Display › Font size and style › Font style and pick your font."))
+                stepsCard.addView(full(Ui.label(this,
+                    "Heads-up: Samsung's 2026 updates started blocking custom fonts. zFont has a workaround, but a future Samsung update could stop it working.",
+                    13f, Ui.TEXT_SOFT), 10))
+                stepsCard.addView(full(Ui.button(this, "Get zFont 3") { openStore(search = "zFont 3") }, 14))
+            }
+            Brand.XIAOMI -> {
+                stepsCard.addView(step(1, "Install the free app “Font2MTZ” from the Play Store."))
+                stepsCard.addView(step(2, "In Font2MTZ, pick your font from Download › FontMaker. It makes a theme file from it."))
+                stepsCard.addView(step(3, "Apply that theme in the Themes app (Font2MTZ opens it for you)."))
+                stepsCard.addView(full(Ui.label(this,
+                    "If your phone switches the font back after a minute, the free app “Zyper” keeps it applied.",
+                    13f, Ui.TEXT_SOFT), 10))
+                stepsCard.addView(full(Ui.button(this, "Get Font2MTZ") { openStore(pkg = "com.htetz.font2mtz") }, 14))
+                stepsCard.addView(full(Ui.button(this, "Get zFont 3 (another option)", primary = false) { openStore(search = "zFont 3") }))
+            }
+            Brand.ZFONT_SUPPORTED -> {
+                stepsCard.addView(step(1, "Install the free app “zFont 3” from the Play Store."))
+                stepsCard.addView(step(2, "Open zFont 3, tap Local (or the + button), and pick your font from Download › FontMaker."))
+                stepsCard.addView(step(3, "Choose your phone brand when zFont asks, then apply it. It may open your phone's Themes app to finish."))
+                stepsCard.addView(full(Ui.button(this, "Get zFont 3") { openStore(search = "zFont 3") }, 14))
+            }
+            Brand.STOCK -> {
+                stepsCard.addView(full(Ui.label(this,
+                    "This phone (${brandName()}) runs standard Android, which doesn't let any app change the system font unless the phone is rooted.",
+                    15f, Ui.TEXT), 8))
+                stepsCard.addView(full(Ui.label(this,
+                    "You can still use your font in the Font Maker keyboard (the ✍ My Font style), and in apps that accept font files.",
+                    14f, Ui.TEXT_SOFT), 8))
+            }
+        }
+        stepsCard.addView(full(Ui.button(this, "Open the font file with another app", primary = false) { openWith() }))
+        stepsCard.addView(full(Ui.button(this, "Open Display settings", primary = false) {
+            startActivity(Intent(Settings.ACTION_DISPLAY_SETTINGS))
+        }))
+        col.addView(stepsCard)
+        col.addView(View(this).apply { layoutParams = LinearLayout.LayoutParams(1, dp(16)) })
+
+        col.addView(card(
+            Ui.label(this, "Good to know", 18f, Ui.TEXT, bold = true),
+            full(Ui.label(this,
+                "• This changes how text looks on your phone only. People you message still see their own phone's font.\n" +
+                    "• If you draw more letters later, save the font again and re-apply it.\n" +
+                    "• zFont 3, Font2MTZ and Zyper are made by other developers, not by Font Maker or your phone's maker.",
+                14f, Ui.TEXT_SOFT), 6),
+        ))
+
+        return ScrollView(this).apply {
+            setBackgroundColor(Ui.BG)
+            addView(col)
+        }
+    }
+
+    private fun detectBrand(): Brand {
+        val m = (Build.MANUFACTURER + " " + Build.BRAND).lowercase()
+        return when {
+            "samsung" in m -> Brand.SAMSUNG
+            listOf("xiaomi", "redmi", "poco").any { it in m } -> Brand.XIAOMI
+            listOf("oppo", "realme", "oneplus", "vivo", "iqoo", "huawei", "honor", "infinix", "tecno", "itel").any { it in m } -> Brand.ZFONT_SUPPORTED
+            else -> Brand.STOCK
+        }
+    }
+
+    private fun brandName(): String = Build.MANUFACTURER.replaceFirstChar { it.uppercase() }
+
+    private fun saveFont() {
+        if (font.drawnCount == 0) {
+            toast("Draw some letters first")
+            return
+        }
+        try {
+            val where = saveToDownloads(this, font)
+            if (where != null) {
+                savedLabel.text = "✓ Saved to $where"
+            } else {
+                // Android 8–9: let the user pick where to save.
+                val intent = Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "application/octet-stream"
+                    putExtra(Intent.EXTRA_TITLE, Sharing.safeFileName(font.name) + ".ttf")
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, REQ_SAVE)
+            }
+        } catch (e: Exception) {
+            toast("Couldn't save: ${e.message}")
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION")
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data
+        if (requestCode == REQ_SAVE && resultCode == RESULT_OK && uri != null) {
+            contentResolver.openOutputStream(uri)?.use { it.write(TtfWriter.write(font)) }
+            savedLabel.text = "✓ Font saved"
+        }
+    }
+
+    private fun openStore(pkg: String? = null, search: String? = null) {
+        val q = Uri.encode(search ?: "")
+        val market = if (pkg != null) "market://details?id=$pkg" else "market://search?q=$q&c=apps"
+        val web = if (pkg != null) "https://play.google.com/store/apps/details?id=$pkg" else "https://play.google.com/store/search?q=$q&c=apps"
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(market)))
+        } catch (e: ActivityNotFoundException) {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(web)))
+        }
+    }
+
+    private fun openWith() {
+        if (font.drawnCount == 0) {
+            toast("Draw some letters first")
+            return
+        }
+        val uri = Sharing.uriFor(this, Sharing.exportTtf(this, font))
+        val view = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, "font/ttf")
+            clipData = ClipData.newRawUri("", uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            startActivity(Intent.createChooser(view, "Open font with"))
+        } catch (e: ActivityNotFoundException) {
+            Sharing.shareFile(this, Sharing.exportTtf(this, font), "font/ttf")
+        }
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
+    companion object {
+        private const val REQ_SAVE = 52
+
+        /**
+         * Writes the font to Download/FontMaker/<name>.ttf (Android 10+), replacing an older copy.
+         * Returns the folder path shown to the user, or null on older Android versions.
+         */
+        fun saveToDownloads(ctx: Context, font: HandFont): String? {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+            val name = Sharing.safeFileName(font.name) + ".ttf"
+            val folder = Environment.DIRECTORY_DOWNLOADS + "/FontMaker"
+            val resolver = ctx.contentResolver
+            val collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+            resolver.delete(
+                collection,
+                "${MediaStore.MediaColumns.DISPLAY_NAME}=? AND ${MediaStore.MediaColumns.RELATIVE_PATH}=?",
+                arrayOf(name, "$folder/"),
+            )
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+                put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
+                put(MediaStore.MediaColumns.RELATIVE_PATH, folder)
+            }
+            val uri = resolver.insert(collection, values) ?: throw IllegalStateException("Downloads folder unavailable")
+            resolver.openOutputStream(uri)?.use { it.write(TtfWriter.write(font)) }
+                ?: throw IllegalStateException("Couldn't write the file")
+            return "Download › FontMaker › $name"
+        }
+    }
+}

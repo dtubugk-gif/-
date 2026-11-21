@@ -113,6 +113,48 @@ class ScreenshotTest {
         assertEquals("", service.boxContents())
     }
 
+    @Test
+    fun keyboardMyFontTypesInHandwritingAndSendsText() {
+        installFont()
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val service = Robolectric.buildService(FontKeyboardService::class.java).create().get()
+        val field = android.widget.EditText(ctx)
+        val conn = android.view.inputmethod.BaseInputConnection(field, true)
+        service.connectionOverride = conn
+        val kb = service.onCreateInputView()
+        snapshot(kb, 1080, 0, "keyboard_myfont_empty.png")
+        findByText(kb, "✍ My Font")!!.performClick()
+        for (ch in "hello world") tap((if (ch == ' ') findByDesc(kb, "space") else findByDesc(kb, ch.toString()))!!)
+        assertEquals("hello world", service.boxContents())
+        snapshot(kb, 1080, 0, "keyboard_myfont.png")
+        findByText(kb, "Send ➤")!!.performClick()
+        assertEquals("hello world", conn.editable.toString())
+    }
+
+    @Test
+    fun phoneFontScreen() {
+        installFont()
+        val a = Robolectric.buildActivity(PhoneFontActivity::class.java).setup().get()
+        snapshot(a.window.decorView.rootView, 1080, 3000, "phone_font_screen.png", Ui.BG)
+    }
+
+    @Test
+    fun phoneFontScreenOnSamsung() {
+        installFont()
+        org.robolectric.shadows.ShadowBuild.setManufacturer("samsung")
+        org.robolectric.shadows.ShadowBuild.setBrand("samsung")
+        val a = Robolectric.buildActivity(PhoneFontActivity::class.java).setup().get()
+        snapshot(a.window.decorView.rootView, 1080, 3000, "phone_font_samsung.png", Ui.BG)
+    }
+
+    @Test
+    fun savesFontToDownloads() {
+        val font = installFont()
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val where = PhoneFontActivity.saveToDownloads(ctx, font)
+        assertEquals("Download › FontMaker › My_Handwriting.ttf", where)
+    }
+
     private fun findByText(v: View, text: String): View? {
         if (v is android.widget.TextView && v.text?.toString() == text) return v
         if (v is ViewGroup) for (i in 0 until v.childCount) findByText(v.getChildAt(i), text)?.let { return it }

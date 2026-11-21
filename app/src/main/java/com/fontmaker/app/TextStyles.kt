@@ -50,7 +50,11 @@ object TextStyles {
 
     private const val SMALL_CAPS = "ᴀʙᴄᴅᴇꜰɢʜɪᴊᴋʟᴍɴᴏᴘǫʀꜱᴛᴜᴠᴡxʏᴢ"
 
+    const val MY_FONT = "my_font"
+
     val ALL: List<TextStyle> = listOf(
+        // Plain letters, shown in your hand-drawn font on the keyboard (and everywhere, once it's your phone font).
+        TextStyle(MY_FONT, "✍ My Font") { null },
         TextStyle("normal", "Normal") { null },
         TextStyle("script", "Script", math(0x1D49C, 0x1D4B6, exceptions = mapOf(
             'B' to 0x212C, 'E' to 0x2130, 'F' to 0x2131, 'H' to 0x210B, 'I' to 0x2110, 'L' to 0x2112,
@@ -88,5 +92,5 @@ object TextStyles {
         TextStyle("underline", "Underline", combining('̲')),
     )
 
-    fun byId(id: String?): TextStyle = ALL.firstOrNull { it.id == id } ?: ALL[1]
+    fun byId(id: String?): TextStyle = ALL.firstOrNull { it.id == id } ?: ALL[0]
 }

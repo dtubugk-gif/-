@@ -52,7 +52,13 @@ class FontKeyboardService : InputMethodService() {
     private var page = Page.LETTERS
     private var style: TextStyle = TextStyles.ALL[1]
 
+    private lateinit var store: FontStore
+    private var font: HandFont? = null
+    private var fontStamp = ""
+    private val myFont get() = style.id == TextStyles.MY_FONT
+
     private var boxText: TextView? = null
+    private var boxGlyphs: GlyphTextView? = null
     private var boxScroll: ScrollView? = null
     private var boxCard: View? = null
     private var modeButton: TextView? = null
@@ -74,17 +80,31 @@ class FontKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
+        store = FontStore(this)
         directMode = prefs.getBoolean("direct", false)
         style = TextStyles.byId(prefs.getString("style", null))
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    override fun onCreateInputView(): View = buildUi()
+    override fun onCreateInputView(): View {
+        reloadFont(force = true)
+        return buildUi()
+    }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
+        reloadFont(force = false)
         refreshAll()
+    }
+
+    /** Picks up letters drawn in the app since the keyboard was last shown. */
+    private fun reloadFont(force: Boolean) {
+        val stamp = store.activeStamp()
+        if (force || font == null || stamp != fontStamp) {
+            font = store.active()
+            fontStamp = store.activeStamp()
+        }
     }
 
     // ---------------------------------------------------------------- UI
@@ -111,9 +131,19 @@ class FontKeyboardService : InputMethodService() {
             addView(tv)
         }
         boxScroll = scroll
+        // Same box, drawn in your handwriting (used by the "My Font" style).
+        val glyphs = GlyphTextView(this).apply {
+            textSizePx = Ui.dp(context, 40f)
+            minTextSizePx = Ui.dp(context, 20f)
+            showCursor = true
+            centerVertically = true
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+        }
+        boxGlyphs = glyphs
         val card = FrameLayout(this).apply {
             background = Ui.rounded(Color.WHITE, Ui.dp(context, 14f))
             addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(glyphs, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
         boxCard = card
         root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)).apply {
@@ -263,6 +293,16 @@ class FontKeyboardService : InputMethodService() {
     /** Shows the box contents exactly as they will be sent. */
     private fun renderBox() {
         val tv = boxText ?: return
+        boxGlyphs?.let { g ->
+            g.visibility = if (myFont) View.VISIBLE else View.GONE
+            tv.visibility = if (myFont) View.INVISIBLE else View.VISIBLE
+            if (myFont) {
+                g.font = font
+                g.text = if (directMode) "" else buffer.toString()
+                g.hint = if (directMode) "Typing straight into the app" else "Type here – it's your handwriting"
+                return
+            }
+        }
         if (directMode) {
             tv.text = ""
             tv.hint = "Typing straight into the app in ${style.name}"
@@ -441,9 +481,17 @@ class FontKeyboardService : InputMethodService() {
             canvas.drawRoundRect(rect, Ui.dp(context, 8f), Ui.dp(context, 8f), bg)
 
             val base = baseLabel(spec)
+            val f = font
+            val glyph = if (myFont && spec.kind == Kind.CHAR) f?.glyph(base) else null
+            if (f != null && glyph != null) {
+                val h = rect.height() * 0.62f
+                val r = RectF(rect.centerX() - h, rect.centerY() - h / 2f, rect.centerX() + h, rect.centerY() + h / 2f)
+                GlyphRenderer.drawGlyphInRect(canvas, f, glyph, r, Color.WHITE, centerOnInk = true)
+                return
+            }
             val label = when (spec.kind) {
                 Kind.CHAR -> style.apply(base)
-                Kind.SPACE -> style.name
+                Kind.SPACE -> style.name.removePrefix("✍ ")
                 else -> base
             }
             text.textSize = when {

@@ -20,6 +20,7 @@ class TextStylesTest {
         assertEquals("Ｈｉ！", style("wide").apply("Hi!"))
         assertEquals("h̶i̶ x̶", style("strike").apply("hi x"))
         assertEquals("Hello, world!", style("normal").apply("Hello, world!"))
+        assertEquals("Hello, world!", style(TextStyles.MY_FONT).apply("Hello, world!"))
     }
 
     @Test
@@ -33,7 +34,7 @@ class TextStylesTest {
                 assertTrue("${s.id}: U+${Integer.toHexString(cp)} is not an assigned character", Character.isDefined(cp))
                 i += Character.charCount(cp)
             }
-            if (s.id != "normal") assertNotEquals(s.id, input, out)
+            if (s.id != "normal" && s.id != TextStyles.MY_FONT) assertNotEquals(s.id, input, out)
         }
     }
 

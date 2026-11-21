@@ -103,6 +103,17 @@ class MainActivity : Activity() {
         col.addView(fontCard)
         col.addView(gap(16))
 
+        // --- Phone font card
+        val phoneCard = card(
+            Ui.label(this, "📱  Use as phone font", 20f, Ui.TEXT, bold = true),
+            Ui.label(this, "Make your handwriting the font your whole phone uses, so you type and read in it everywhere.", 14f, Ui.TEXT_SOFT),
+        )
+        phoneCard.addView(fullWidth(Ui.button(this, "Set up phone font") {
+            startActivity(Intent(this, PhoneFontActivity::class.java))
+        }, 14))
+        col.addView(phoneCard)
+        col.addView(gap(16))
+
         // --- Keyboard setup card
         step1 = Ui.button(this, "") { startActivity(Intent(Settings.ACTION_INPUT_METHOD_SETTINGS)) }
         step2 = Ui.button(this, "") { getSystemService(InputMethodManager::class.java).showInputMethodPicker() }
@@ -110,8 +121,8 @@ class MainActivity : Activity() {
             Ui.label(this, "⌨️  Font keyboard", 20f, Ui.TEXT, bold = true),
             Ui.label(
                 this,
-                "Pick a style like 𝓢𝓬𝓻𝓲𝓹𝓽, 𝐁𝐨𝐥𝐝 or 𝔊𝔬𝔱𝔥𝔦𝔠, type in the keyboard's box, and tap Send. " +
-                    "It goes into your message as real text, and the other person sees the same style.",
+                "Type with the ✍ My Font style to see your handwriting on the keys and in the box. " +
+                    "Send puts it in your message as real text. Other styles like 𝓢𝓬𝓻𝓲𝓹𝓽 and 𝐁𝐨𝐥𝐝 look the same for the person you message.",
                 14f, Ui.TEXT_SOFT,
             ),
         )

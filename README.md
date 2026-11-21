@@ -1,14 +1,28 @@
 # Font Maker
 
-An Android app for making your own handwriting font, plus a keyboard that sends messages in fancy text styles.
+An Android app for making your own handwriting font, using it as your phone's font, and typing with it.
 
-- **Font keyboard.** Pick a style (𝓢𝓬𝓻𝓲𝓹𝓽, 𝐁𝐨𝐥𝐝, 𝔊𝔬𝔱𝔥𝔦𝔠, 𝕆𝕦𝕥𝕝𝕚𝕟𝕖, Ⓑⓤⓑⓑⓛⓔ, ꜱᴍᴀʟʟ ᴄᴀᴘꜱ and more), type in the keyboard's box, and tap **Send**. It goes into your message as **real text**, not a picture, so the other person sees the same style.
 - **Draw your letters.** Draw each character (a–z, A–Z, 0–9 and symbols) on a guided canvas, with undo and pen thickness.
+- **Use it as your phone's font.** Save it as a `.ttf` and follow the steps for your phone's brand to make it the system font. Then everything you type and read on your phone is in your handwriting.
+- **Font keyboard.** The **✍ My Font** style shows your handwriting on the keys and in the typing box. Or Pick a style (𝓢𝓬𝓻𝓲𝓹𝓽, 𝐁𝐨𝐥𝐝, 𝔊𝔬𝔱𝔥𝔦𝔠, 𝕆𝕦𝕥𝕝𝕚𝕟𝕖, Ⓑⓤⓑⓑⓛⓔ, ꜱᴍᴀʟʟ ᴄᴀᴘꜱ and more), type in the keyboard's box, and tap **Send**. It goes into your message as **real text**, not a picture, so the other person sees the same style.
 - **Export a real font.** Save your handwriting as a `.ttf` file.
 
-| Keyboard | Drawing |
+| Keyboard (My Font) | Drawing | Phone font setup |
+|---|---|---|
+| ![keyboard](docs/keyboard_myfont.png) | ![draw](docs/draw_screen.png) | ![phone font](docs/phone_font_samsung.png) |
+
+## Make it your phone's font
+
+Android doesn't let any app change the system font by itself, so the app saves your font and walks you through it. Tap **Set up phone font**, then:
+
+| Phone | How |
 |---|---|
-| ![keyboard](docs/keyboard_typed.png) | ![draw](docs/draw_screen.png) |
+| Samsung | Use **zFont 3** with your font from *Download › FontMaker*, then pick it in Settings › Display › Font size and style. Samsung's 2026 updates started blocking custom fonts, and zFont's workaround for One UI 8+ is experimental. |
+| Xiaomi / Redmi / Poco | **Font2MTZ** turns the font into a theme for the Themes app. **Zyper** stops HyperOS from switching it back. |
+| Oppo, Realme, OnePlus, Vivo, Huawei, Honor | Usually **zFont 3** works. |
+| Pixel and other standard Android | Not possible without rooting the phone. |
+
+These tools are made by other developers. Draw every character first, because a phone font is used for everything on screen. It only changes how text looks on your phone: people you message still see their own phone's font.
 
 ## Install
 
@@ -20,8 +34,8 @@ An Android app for making your own handwriting font, plus a keyboard that sends 
 
 1. In the app, tap **Step 1** and turn on **Font Maker Keyboard**. Android warns that keyboards can collect what you type. This one has no internet permission and keeps everything on the phone.
 2. Tap **Step 2** and pick the font keyboard. Later you can switch keyboards with the 🌐 key or the keyboard icon in the navigation bar.
-3. In any chat, tap a style in the row of styles, then type in the white box on the keyboard. It shows exactly what will be sent.
-4. Tap **Send ➤**. The styled text is put into the app's message box as real text. Then tap the app's own send button.
+3. In any chat, tap a style in the row of styles (**✍ My Font** shows your handwriting), then type in the white box on the keyboard.
+4. Tap **Send ➤**. The text is put into the app's message box as real text. Then tap the app's own send button.
 
 Keyboard buttons:
 
@@ -33,7 +47,7 @@ Keyboard buttons:
 
 The styles are special Unicode characters, so they work as text in almost every app. Choose **Normal** for plain text.
 
-Why aren't the letters I drew in the keyboard? A text message carries only the letters, not a font. The other person's phone draws the letters in its own font. So hand-drawn letters can only travel as a picture or a font file. Use **Export** for the `.ttf` file.
+Messages sent with **✍ My Font** are plain letters. They show in your handwriting on your phone once it's your phone font. The person you send them to sees their own phone's font, because a text message carries only the letters, not a font. The other styles (𝓢𝓬𝓻𝓲𝓹𝓽, 𝐁𝐨𝐥𝐝, …) look the same for both of you.
 
 ## Build
 
