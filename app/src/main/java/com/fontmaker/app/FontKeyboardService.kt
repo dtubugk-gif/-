@@ -1,9 +1,7 @@
 package com.fontmaker.app
 
 import android.annotation.SuppressLint
-import android.content.ClipDescription
 import android.content.Context
-import android.content.Intent
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -11,25 +9,29 @@ import android.graphics.RectF
 import android.graphics.Typeface
 import android.inputmethodservice.InputMethodService
 import android.os.SystemClock
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.core.view.inputmethod.EditorInfoCompat
-import androidx.core.view.inputmethod.InputConnectionCompat
-import androidx.core.view.inputmethod.InputContentInfoCompat
 
 /**
- * A keyboard that types into its own preview box using your hand-drawn font.
- * "Send" turns the box into a picture of your handwriting and drops it into the chat.
- * "Direct" mode types plain text straight into the app instead.
+ * A keyboard that types in fancy text styles made of real Unicode letters.
+ * Box mode: type into the keyboard's box, then "Send" puts the styled text into the message.
+ * Direct mode: every key types the styled letter straight into the app.
+ * Everything sent is real text — no pictures.
  */
 class FontKeyboardService : InputMethodService() {
 
@@ -39,53 +41,50 @@ class FontKeyboardService : InputMethodService() {
 
     private class KeySpec(val kind: Kind, val value: String = "", val weight: Float = 1f, val page: Page? = null)
 
-    private lateinit var store: FontStore
-    private var font: HandFont? = null
-    private var fontStamp = ""
+    /** Lets tests supply an input connection; normally the app's text field is used. */
+    internal var connectionOverride: InputConnection? = null
+    private val ic: InputConnection? get() = connectionOverride ?: currentInputConnection
 
     private val buffer = StringBuilder()
     private var directMode = false
     private var shift = Shift.OFF
     private var lastShiftTap = 0L
     private var page = Page.LETTERS
-    private var inkIndex = 0
+    private var style: TextStyle = TextStyles.ALL[1]
 
-    private var preview: GlyphTextView? = null
-    private var keysContainer: LinearLayout? = null
+    private var boxText: TextView? = null
+    private var boxScroll: ScrollView? = null
+    private var boxCard: View? = null
     private var modeButton: TextView? = null
-    private var colorDot: View? = null
-    private var previewCard: View? = null
+    private var sendButton: View? = null
+    private var clearButton: View? = null
+    private var keysContainer: LinearLayout? = null
+    private val chips = mutableListOf<Pair<TextStyle, TextView>>()
     private val keyViews = mutableListOf<KeyView>()
+    private var cursorOn = true
+    private val blink = object : Runnable {
+        override fun run() {
+            cursorOn = !cursorOn
+            renderBox()
+            boxText?.postDelayed(this, 530)
+        }
+    }
 
     private val prefs by lazy { getSharedPreferences("keyboard", Context.MODE_PRIVATE) }
-    private val ink get() = Ui.INKS[inkIndex % Ui.INKS.size]
 
     override fun onCreate() {
         super.onCreate()
-        store = FontStore(this)
-        inkIndex = prefs.getInt("ink", 0)
         directMode = prefs.getBoolean("direct", false)
+        style = TextStyles.byId(prefs.getString("style", null))
     }
 
     override fun onEvaluateFullscreenMode(): Boolean = false
 
-    override fun onCreateInputView(): View {
-        reloadFont(force = true)
-        return buildUi()
-    }
+    override fun onCreateInputView(): View = buildUi()
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        reloadFont(force = false)
         refreshAll()
-    }
-
-    private fun reloadFont(force: Boolean) {
-        val stamp = store.activeStamp()
-        if (force || font == null || stamp != fontStamp) {
-            font = store.active()
-            fontStamp = store.activeStamp()
-        }
     }
 
     // ---------------------------------------------------------------- UI
@@ -99,23 +98,53 @@ class FontKeyboardService : InputMethodService() {
             setPadding(dp(4), dp(6), dp(4), dp(6))
         }
 
-        // The box you type into, rendered in your font.
-        val pv = GlyphTextView(this).apply {
-            textSizePx = Ui.dp(context, 40f)
-            minTextSizePx = Ui.dp(context, 20f)
-            showCursor = true
-            centerVertically = true
-            hint = "Type here – it's written in your font"
-            setPadding(dp(10), dp(4), dp(10), dp(4))
+        // The box you type into, showing exactly what will be sent.
+        val tv = TextView(this).apply {
+            textSize = 24f
+            setTextColor(Ui.TEXT)
+            setHintTextColor(0xFF9AA0A6.toInt())
+            setPadding(dp(14), dp(8), dp(14), dp(8))
         }
-        preview = pv
+        boxText = tv
+        val scroll = ScrollView(this).apply {
+            isVerticalScrollBarEnabled = false
+            addView(tv)
+        }
+        boxScroll = scroll
         val card = FrameLayout(this).apply {
             background = Ui.rounded(Color.WHITE, Ui.dp(context, 14f))
-            addView(pv, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+            addView(scroll, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         }
-        previewCard = card
-        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(84)).apply {
+        boxCard = card
+        root.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(76)).apply {
             setMargins(dp(4), 0, dp(4), dp(6))
+        })
+
+        // Style picker
+        val chipRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        chips.clear()
+        for (s in TextStyles.ALL) {
+            val chip = TextView(this).apply {
+                text = s.label
+                textSize = 15f
+                gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                setOnClickListener {
+                    it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                    selectStyle(s)
+                }
+            }
+            chips += s to chip
+            chipRow.addView(chip, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply {
+                setMargins(dp(2), 0, dp(2), 0)
+            })
+        }
+        val chipScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(chipRow, FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, dp(36)))
+        }
+        root.addView(chipScroll, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(36)).apply {
+            setMargins(0, 0, 0, dp(6))
         })
 
         // Toolbar
@@ -126,16 +155,11 @@ class FontKeyboardService : InputMethodService() {
         bar.addView(pill("🌐", KEY_SPECIAL) { pickKeyboard() }, barLp())
         modeButton = pill("", KEY_SPECIAL) { toggleMode() }
         bar.addView(modeButton, barLp())
-        val dot = View(this).apply {
-            setOnClickListener { cycleInk() }
-            contentDescription = "Ink colour"
-        }
-        colorDot = dot
-        bar.addView(dot, LinearLayout.LayoutParams(dp(30), dp(30)).apply { setMargins(dp(6), 0, dp(6), 0) })
-        bar.addView(pill("✎", KEY_SPECIAL) { openApp() }, barLp())
         bar.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
-        bar.addView(pill("✕", KEY_SPECIAL) { clearBox() }, barLp())
-        bar.addView(pill("Send ➤", SEND_BG, Color.WHITE) { send() }, barLp())
+        clearButton = pill("✕", KEY_SPECIAL) { clearBox() }
+        bar.addView(clearButton, barLp())
+        sendButton = pill("Send ➤", SEND_BG, Color.WHITE) { send() }
+        bar.addView(sendButton, barLp())
         root.addView(bar, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(40)).apply {
             setMargins(0, 0, 0, dp(4))
         })
@@ -144,11 +168,16 @@ class FontKeyboardService : InputMethodService() {
         root.addView(keysContainer, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         buildKeys()
         refreshAll()
+        tv.removeCallbacks(blink)
+        tv.postDelayed(blink, 530)
+        chipScroll.post {
+            chips.firstOrNull { it.first == style }?.second?.let { chipScroll.scrollTo(maxOf(0, it.left - dp(40)), 0) }
+        }
         return root
     }
 
     private fun barLp() = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT).apply {
-        setMargins(dp(2), 0, dp(2), 0)
+        setMargins(dp(3), 0, dp(3), 0)
     }
 
     private fun pill(text: String, bg: Int, fg: Int = Color.WHITE, onClick: () -> Unit) = TextView(this).apply {
@@ -158,7 +187,7 @@ class FontKeyboardService : InputMethodService() {
         typeface = Typeface.DEFAULT_BOLD
         setTextColor(fg)
         background = Ui.rounded(bg, Ui.dp(context, 10f))
-        setPadding(dp(11), 0, dp(11), 0)
+        setPadding(dp(14), 0, dp(14), 0)
         setOnClickListener {
             it.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             onClick()
@@ -218,31 +247,55 @@ class FontKeyboardService : InputMethodService() {
     }
 
     private fun refreshAll() {
-        preview?.let {
-            it.font = font
-            it.inkColor = ink
-            it.text = buffer.toString()
-            it.hint = if (directMode) "Direct mode: typing goes straight into the app" else "Type here – it's written in your font"
+        modeButton?.text = if (directMode) "abc Direct" else "✍ Box"
+        boxCard?.alpha = if (directMode) 0.6f else 1f
+        sendButton?.visibility = if (directMode) View.GONE else View.VISIBLE
+        clearButton?.visibility = if (directMode) View.GONE else View.VISIBLE
+        for ((s, chip) in chips) {
+            val on = s == style
+            chip.background = Ui.rounded(if (on) SEND_BG else KEY_SPECIAL, Ui.dp(this, 18f))
+            chip.setTextColor(if (on) Color.WHITE else 0xFFD5D3E0.toInt())
         }
-        previewCard?.alpha = if (directMode) 0.55f else 1f
-        modeButton?.text = if (directMode) "abc" else "✍ Box"
-        colorDot?.background = Ui.rounded(ink, Ui.dp(this, 15f), Color.WHITE, dp(2))
+        renderBox()
         keyViews.forEach { it.invalidate() }
     }
 
+    /** Shows the box contents exactly as they will be sent. */
+    private fun renderBox() {
+        val tv = boxText ?: return
+        if (directMode) {
+            tv.text = ""
+            tv.hint = "Typing straight into the app in ${style.name}"
+            return
+        }
+        if (buffer.isEmpty()) {
+            tv.text = ""
+            tv.hint = style.apply("Type your message")
+            return
+        }
+        val sp = SpannableStringBuilder(style.apply(buffer.toString()))
+        val start = sp.length
+        sp.append("|")
+        sp.setSpan(ForegroundColorSpan(if (cursorOn) Ui.PRIMARY else Color.TRANSPARENT), start, sp.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        tv.text = sp
+        boxScroll?.let { s -> s.post { s.scrollTo(0, maxOf(0, tv.height - s.height)) } }
+    }
+
+    /** What the box currently holds, in the chosen style (what Send will insert). */
+    internal fun boxContents(): String = style.apply(buffer.toString())
+
     // ---------------------------------------------------------------- Actions
 
-    private fun labelFor(spec: KeySpec): String = when (spec.kind) {
+    private fun baseLabel(spec: KeySpec): String = when (spec.kind) {
         Kind.CHAR -> if (page == Page.LETTERS && shift != Shift.OFF) spec.value.uppercase() else spec.value
         Kind.SHIFT -> if (shift == Shift.LOCK) "⇪" else "⇧"
-        Kind.ENTER -> if (directMode) "⏎" else "↵"
         else -> spec.value
     }
 
     private fun onKey(spec: KeySpec) {
         when (spec.kind) {
             Kind.CHAR -> {
-                type(labelFor(spec))
+                type(baseLabel(spec))
                 if (shift == Shift.ONCE) { shift = Shift.OFF; refreshAll() }
             }
             Kind.SHIFT -> {
@@ -268,37 +321,55 @@ class FontKeyboardService : InputMethodService() {
 
     private fun type(s: String) {
         if (directMode) {
-            currentInputConnection?.commitText(s, 1)
+            ic?.commitText(style.apply(s), 1)
         } else {
             if (buffer.length < 2000) buffer.append(s)
-            preview?.text = buffer.toString()
+            cursorOn = true
+            renderBox()
         }
     }
 
     private fun backspace() {
         if (directMode) {
-            currentInputConnection?.let {
-                it.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
-                it.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+            val conn = ic ?: return
+            if (!conn.getSelectedText(0).isNullOrEmpty()) {
+                conn.commitText("", 1)
+                return
             }
+            val before = conn.getTextBeforeCursor(4, 0)?.toString().orEmpty()
+            if (before.isEmpty()) {
+                conn.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DEL))
+                conn.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DEL))
+                return
+            }
+            // Styled letters can be 2 code units, and strike/underline add a combining mark.
+            val last = before.codePointBefore(before.length)
+            val count = if (Character.getType(last) == Character.NON_SPACING_MARK.toInt() && before.length > Character.charCount(last)) 2 else 1
+            conn.deleteSurroundingTextInCodePoints(count, 0)
             return
         }
         if (buffer.isEmpty()) return
         val cp = buffer.codePointBefore(buffer.length)
         buffer.setLength(buffer.length - Character.charCount(cp))
-        preview?.text = buffer.toString()
+        renderBox()
     }
 
     private fun enterDirect() {
-        val ic = currentInputConnection ?: return
+        val conn = ic ?: return
         val ei = currentInputEditorInfo
         val action = (ei?.imeOptions ?: 0) and EditorInfo.IME_MASK_ACTION
         val noEnterAction = ((ei?.imeOptions ?: 0) and EditorInfo.IME_FLAG_NO_ENTER_ACTION) != 0
         if (!noEnterAction && action != EditorInfo.IME_ACTION_NONE && action != EditorInfo.IME_ACTION_UNSPECIFIED) {
-            ic.performEditorAction(action)
+            conn.performEditorAction(action)
         } else {
-            ic.commitText("\n", 1)
+            conn.commitText("\n", 1)
         }
+    }
+
+    private fun selectStyle(s: TextStyle) {
+        style = s
+        prefs.edit().putString("style", s.id).apply()
+        refreshAll()
     }
 
     private fun clearBox() {
@@ -312,59 +383,21 @@ class FontKeyboardService : InputMethodService() {
         refreshAll()
     }
 
-    private fun cycleInk() {
-        inkIndex = (inkIndex + 1) % Ui.INKS.size
-        prefs.edit().putInt("ink", inkIndex).apply()
-        refreshAll()
-    }
-
     private fun pickKeyboard() {
-        val imm = getSystemService(InputMethodManager::class.java)
-        imm.showInputMethodPicker()
+        getSystemService(InputMethodManager::class.java).showInputMethodPicker()
     }
 
-    private fun openApp() {
-        startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-
-    /** Turns the box into a handwriting picture and puts it into the chat. */
+    /** Puts the styled text into the app's message field as real text. */
     private fun send() {
-        val text = buffer.toString().trimEnd()
-        if (text.isBlank()) {
+        val plain = buffer.toString().trimEnd()
+        if (plain.isBlank()) {
             toast("Type a message in the box first")
             return
         }
-        val uri = try {
-            Sharing.createMessageImage(this, font, text, ink)
-        } catch (e: Exception) {
-            toast("Couldn't create the image: ${e.message}")
+        val conn = ic
+        if (conn == null || !conn.commitText(style.apply(plain), 1)) {
+            toast("Tap the app's message box first")
             return
-        }
-
-        val ei = currentInputEditorInfo
-        val ic = currentInputConnection
-        var committed = false
-        if (ei != null && ic != null) {
-            val accepts = EditorInfoCompat.getContentMimeTypes(ei).any { ClipDescription.compareMimeTypes("image/png", it) }
-            if (accepts) {
-                val info = InputContentInfoCompat(uri, ClipDescription("Handwritten message", arrayOf("image/png")), null)
-                committed = try {
-                    InputConnectionCompat.commitContent(ic, ei, info, InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION, null)
-                } catch (e: Exception) {
-                    false
-                }
-            }
-        }
-
-        if (!committed) {
-            // This app's text box doesn't accept pictures from keyboards: use the share sheet instead.
-            try {
-                Sharing.shareImage(this, uri, fromService = true)
-                toast("Pick the chat to send your handwriting to")
-            } catch (e: Exception) {
-                toast("Couldn't share: ${e.message}")
-                return
-            }
         }
         buffer.clear()
         refreshAll()
@@ -407,19 +440,20 @@ class FontKeyboardService : InputMethodService() {
             }
             canvas.drawRoundRect(rect, Ui.dp(context, 8f), Ui.dp(context, 8f), bg)
 
-            val label = labelFor(spec)
-            val f = font
-            val g = if (spec.kind == Kind.CHAR) f?.glyph(label) else null
-            if (f != null && g != null) {
-                val h = rect.height() * 0.62f
-                val r = RectF(rect.centerX() - h, rect.centerY() - h / 2f, rect.centerX() + h, rect.centerY() + h / 2f)
-                GlyphRenderer.drawGlyphInRect(canvas, f, g, r, Color.WHITE, centerOnInk = true)
-            } else {
-                text.textSize = if (label.length > 2) Ui.dp(context, 14f) else Ui.dp(context, 21f)
-                text.typeface = if (spec.kind == Kind.CHAR) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
-                text.color = if (spec.kind == Kind.SPACE) 0xFF9AA0A6.toInt() else Color.WHITE
-                canvas.drawText(label, rect.centerX(), rect.centerY() - (text.ascent() + text.descent()) / 2f, text)
+            val base = baseLabel(spec)
+            val label = when (spec.kind) {
+                Kind.CHAR -> style.apply(base)
+                Kind.SPACE -> style.name
+                else -> base
             }
+            text.textSize = when {
+                spec.kind == Kind.SPACE -> Ui.dp(context, 13f)
+                base.length > 2 -> Ui.dp(context, 14f)
+                else -> Ui.dp(context, 21f)
+            }
+            text.typeface = if (spec.kind == Kind.CHAR) Typeface.DEFAULT else Typeface.DEFAULT_BOLD
+            text.color = if (spec.kind == Kind.SPACE) 0xFF9AA0A6.toInt() else Color.WHITE
+            canvas.drawText(label, rect.centerX(), rect.centerY() - (text.ascent() + text.descent()) / 2f, text)
         }
 
         @SuppressLint("ClickableViewAccessibility")

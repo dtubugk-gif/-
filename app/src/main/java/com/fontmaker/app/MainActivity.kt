@@ -110,8 +110,8 @@ class MainActivity : Activity() {
             Ui.label(this, "⌨️  Font keyboard", 20f, Ui.TEXT, bold = true),
             Ui.label(
                 this,
-                "Type in the keyboard's box and your words appear in your handwriting. " +
-                    "Tap Send and they're dropped into the chat as a picture.",
+                "Pick a style like 𝓢𝓬𝓻𝓲𝓹𝓽, 𝐁𝐨𝐥𝐝 or 𝔊𝔬𝔱𝔥𝔦𝔠, type in the keyboard's box, and tap Send. " +
+                    "It goes into your message as real text, and the other person sees the same style.",
                 14f, Ui.TEXT_SOFT,
             ),
         )

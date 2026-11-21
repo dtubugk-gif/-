@@ -87,29 +87,36 @@ class ScreenshotTest {
     }
 
     @Test
-    fun keyboardTypesIntoBoxInHandwriting() {
-        installFont()
+    fun keyboardSendsStyledTextNotAPicture() {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
         val service = Robolectric.buildService(FontKeyboardService::class.java).create().get()
+        // Stand-in for a chat app's message field.
+        val field = android.widget.EditText(ctx)
+        val conn = android.view.inputmethod.BaseInputConnection(field, true)
+        service.connectionOverride = conn
         val kb = service.onCreateInputView()
         val w = 1080
-        snapshot(kb, w, 0, "keyboard_empty.png") // lays out the keys
+        snapshot(kb, w, 0, "keyboard_empty.png")
 
-        // Type "hello world" by pressing the real keys.
-        for (ch in "hello world") {
-            val key = if (ch == ' ') findByDesc(kb, "space") else findByDesc(kb, ch.toString())
-            assertNotNull("key $ch", key)
-            tap(key!!)
-        }
+        // Pick the "Bold Script" style, then type "Hi there" on the real keys.
+        val chip = findByText(kb, TextStyles.ALL.first { it.id == "bold_script" }.label)
+        assertNotNull(chip)
+        chip!!.performClick()
+        tap(findByDesc(kb, "⇧")!!)
+        for (ch in "hi there") tap((if (ch == ' ') findByDesc(kb, "space") else findByDesc(kb, ch.toString()))!!)
+        assertEquals("𝓗𝓲 𝓽𝓱𝓮𝓻𝓮", service.boxContents())
         snapshot(kb, w, 0, "keyboard_typed.png")
 
-        val preview = findPreview(kb)
-        assertEquals("hello world", preview.text)
+        // Send puts real text into the message field.
+        findByText(kb, "Send ➤")!!.performClick()
+        assertEquals("𝓗𝓲 𝓽𝓱𝓮𝓻𝓮", conn.editable.toString())
+        assertEquals("", service.boxContents())
     }
 
-    private fun findPreview(v: View): GlyphTextView {
-        if (v is GlyphTextView) return v
-        if (v is ViewGroup) for (i in 0 until v.childCount) runCatching { return findPreview(v.getChildAt(i)) }
-        throw NoSuchElementException()
+    private fun findByText(v: View, text: String): View? {
+        if (v is android.widget.TextView && v.text?.toString() == text) return v
+        if (v is ViewGroup) for (i in 0 until v.childCount) findByText(v.getChildAt(i), text)?.let { return it }
+        return null
     }
 
     @Test
