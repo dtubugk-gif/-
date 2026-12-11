@@ -11,12 +11,53 @@
   main{min-height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;box-sizing:border-box;gap:14px}
   h1{margin:0;font-size:clamp(18px,4vw,28px);font-weight:600;text-align:center}
   video{width:100%;max-width:1100px;aspect-ratio:16/9;background:#000;border-radius:8px}
+  .acts{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;width:100%;max-width:520px}
+  .btn{flex:1 1 200px;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:12px 18px;border-radius:12px;border:0;font:inherit;font-size:18px;font-weight:700;text-decoration:none;cursor:pointer;box-sizing:border-box}
+  .btn.p{background:#2f7cf6;color:#fff}
+  .btn.s{background:#2a2a2a;color:#eee;border:1px solid #444}
+  .btn[hidden]{display:none}
+  .btn:disabled{opacity:.6;cursor:wait}
+  .msg{margin:0;min-height:1.4em;color:#aaa;font-size:15px;text-align:center}
 </style>
 </head>
 <body>
 <main>
   <h1>תקווה או פחד? האמונה הנוצרית בימי הביניים</h1>
   <video src="videos/tikva-o-pahad.mp4" controls playsinline preload="metadata"></video>
+  <div class="acts">
+    <a class="btn p" id="dl" href="videos/tikva-o-pahad.mp4" download="tikva-o-pahad.mp4">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>
+      הורדת הסרטון לטלפון
+    </a>
+    <button class="btn s" id="sh" type="button" hidden>
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M8 8l4-4 4 4M5 13v6a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-6"/></svg>
+      שמירה לגלריה / שיתוף
+    </button>
+  </div>
+  <p class="msg" id="msg" aria-live="polite">גודל הקובץ: כ-30MB</p>
 </main>
+<script>
+(function(){
+  var URL_='videos/tikva-o-pahad.mp4', NAME='tikva-o-pahad.mp4';
+  var sh=document.getElementById('sh'), msg=document.getElementById('msg');
+  // The share sheet lets iPhone users pick "Save Video" so it lands in Photos, not only in Files.
+  var probe;
+  try{probe=new File([new Blob([''],{type:'video/mp4'})],NAME,{type:'video/mp4'})}catch(e){}
+  if(!probe||!navigator.canShare||!navigator.canShare({files:[probe]}))return;
+  sh.hidden=false;
+  var file=null;
+  sh.addEventListener('click',function(){
+    if(file){share();return}
+    sh.disabled=true;msg.textContent='מכין את הקובץ... רגע';
+    fetch(URL_).then(function(r){if(!r.ok)throw 0;return r.blob()}).then(function(b){
+      file=new File([b],NAME,{type:'video/mp4'});
+      sh.disabled=false;msg.textContent='מוכן! לחצו שוב על "שמירה לגלריה / שיתוף"';
+    }).catch(function(){sh.disabled=false;msg.textContent='לא הצלחתי להכין את הקובץ. נסו את כפתור ההורדה.'});
+  });
+  function share(){
+    navigator.share({files:[file],title:document.title}).then(function(){msg.textContent='נשמר / שותף בהצלחה'}).catch(function(e){if(e&&e.name!=='AbortError')msg.textContent='השיתוף לא הצליח. נסו את כפתור ההורדה.'});
+  }
+})();
+</script>
 </body>
 </html>
