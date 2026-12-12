@@ -64,9 +64,9 @@ public class CameraWallpaperService extends WallpaperService {
 
         @Override
         public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
-            if (renderer != null && Prefs.KEY_ZOOM.equals(key)) {
-                renderer.setZoom(Prefs.zoom(CameraWallpaperService.this));
-            }
+            if (renderer == null) return;
+            if (Prefs.KEY_ZOOM.equals(key)) renderer.setZoom(Prefs.zoom(CameraWallpaperService.this));
+            if (Prefs.KEY_SHOW_START.equals(key)) renderer.setShow(Prefs.showStart(CameraWallpaperService.this));
         }
 
         @Override
@@ -80,6 +80,7 @@ public class CameraWallpaperService extends WallpaperService {
             if (renderer == null) {
                 renderer = new CameraRenderer(CameraWallpaperService.this, this);
                 renderer.setZoom(Prefs.zoom(CameraWallpaperService.this));
+                renderer.setShow(Prefs.showStart(CameraWallpaperService.this));
             }
             renderer.setSurface(holder.getSurface(), width, height, displayRotationDegrees());
 

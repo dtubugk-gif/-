@@ -80,8 +80,25 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
             "precision mediump float;\n" +
             "varying vec2 vTex;\n" +
             "uniform samplerExternalOES sTex;\n" +
+            "uniform float uVision;\n" +
+            "uniform vec2 uTexel;\n" +
+            "uniform float uTime;\n" +
+            "const vec3 W = vec3(0.299, 0.587, 0.114);\n" +
             "void main() {\n" +
-            "  gl_FragColor = texture2D(sTex, vTex);\n" +
+            "  vec3 c = texture2D(sTex, vTex).rgb;\n" +
+            "  if (uVision > 0.001) {\n" +
+            // neon cyber vision: glowing edges over a thermal-style palette
+            "    float l = dot(c, W);\n" +
+            "    float gx = dot(texture2D(sTex, vTex + vec2(uTexel.x, 0.0)).rgb, W) - dot(texture2D(sTex, vTex - vec2(uTexel.x, 0.0)).rgb, W);\n" +
+            "    float gy = dot(texture2D(sTex, vTex + vec2(0.0, uTexel.y)).rgb, W) - dot(texture2D(sTex, vTex - vec2(0.0, uTexel.y)).rgb, W);\n" +
+            "    float e = clamp(length(vec2(gx, gy)) * 5.0, 0.0, 1.0);\n" +
+            "    vec3 thermal = mix(vec3(0.05, 0.0, 0.25), vec3(0.95, 0.1, 0.55), smoothstep(0.0, 0.5, l));\n" +
+            "    thermal = mix(thermal, vec3(1.0, 0.85, 0.2), smoothstep(0.5, 1.0, l));\n" +
+            "    vec3 edge = 0.5 + 0.5 * cos(uTime * 1.5 + vec3(0.0, 2.1, 4.2));\n" +
+            "    vec3 neon = thermal * 0.45 + mix(vec3(0.2, 1.0, 0.9), edge, 0.5) * e * 1.6;\n" +
+            "    c = mix(c, neon, uVision);\n" +
+            "  }\n" +
+            "  gl_FragColor = vec4(c, 1.0);\n" +
             "}\n";
 
     private static final String MESSAGE_VERTEX_SHADER =
@@ -124,7 +141,7 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private Surface targetSurface;
     private int viewWidth, viewHeight, displayRotation;
 
-    private int program, textureId, aPos, aTex, uTexMatrix, uCropMatrix;
+    private int program, textureId, aPos, aTex, uTexMatrix, uCropMatrix, uVision, uTexel, uTime;
     private FloatBuffer quadBuffer;
     private SurfaceTexture surfaceTexture;
     private Surface cameraSurface;
@@ -147,6 +164,10 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private String msgTextureKey;
     private boolean hasFrame;
     private final Runnable retryOpen = this::openCamera;
+    private final ShowEffects effects = new ShowEffects();
+    private final ShowEffects.State showState = new ShowEffects.State();
+    private long showStartMillis;
+    private boolean torchOn;
 
     public CameraRenderer(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -182,6 +203,18 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     public void showMessage(String text) {
         handler.post(() -> {
             message = text;
+            drawFrame();
+        });
+    }
+
+    /**
+     * Starts the show (lasers, X-ray, flashlight...) as of the given wall-clock time,
+     * or stops it with 0. It ends on its own after {@link Prefs#SHOW_DURATION_MS}.
+     */
+    public void setShow(long startMillis) {
+        handler.post(() -> {
+            showStartMillis = startMillis;
+            pushRepeatingRequest();
             drawFrame();
         });
     }
@@ -318,6 +351,10 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         aTex = GLES20.glGetAttribLocation(program, "aTex");
         uTexMatrix = GLES20.glGetUniformLocation(program, "uTexMatrix");
         uCropMatrix = GLES20.glGetUniformLocation(program, "uCropMatrix");
+        uVision = GLES20.glGetUniformLocation(program, "uVision");
+        uTexel = GLES20.glGetUniformLocation(program, "uTexel");
+        uTime = GLES20.glGetUniformLocation(program, "uTime");
+        effects.init(buildProgram(ShowEffects.vertexShader(), ShowEffects.fragmentShader()));
 
         quadBuffer = ByteBuffer.allocateDirect(QUAD.length * 4).order(ByteOrder.nativeOrder()).asFloatBuffer();
         quadBuffer.put(QUAD).position(0);
@@ -404,6 +441,12 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
     }
 
+    private boolean showActive() {
+        if (showStartMillis <= 0) return false;
+        long elapsed = System.currentTimeMillis() - showStartMillis;
+        return elapsed >= 0 && elapsed < Prefs.SHOW_DURATION_MS;
+    }
+
     private void drawFrame() {
         if (eglSurface == EGL14.EGL_NO_SURFACE) return;
         try {
@@ -411,6 +454,11 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         } catch (RuntimeException e) {
             return;
         }
+        boolean show = showActive();
+        if (show != torchOn) pushRepeatingRequest(); // also turns the torch off when the show times out
+        float seconds = show ? (System.currentTimeMillis() - showStartMillis) / 1000f : 0f;
+        if (show) ShowEffects.stateAt(seconds, showState);
+
         GLES20.glViewport(0, 0, viewWidth, viewHeight);
         GLES20.glClearColor(0f, 0f, 0f, 1f);
         GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT);
@@ -422,6 +470,11 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
             GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, textureId);
             GLES20.glUniformMatrix4fv(uTexMatrix, 1, false, stMatrix, 0);
             GLES20.glUniformMatrix4fv(uCropMatrix, 1, false, cropMatrix, 0);
+            GLES20.glUniform1f(uVision, show ? showState.vision : 0f);
+            GLES20.glUniform1f(uTime, seconds % 600f);
+            if (previewSize != null) {
+                GLES20.glUniform2f(uTexel, 1.5f / previewSize.getWidth(), 1.5f / previewSize.getHeight());
+            }
             quadBuffer.position(0);
             GLES20.glVertexAttribPointer(aPos, 2, GLES20.GL_FLOAT, false, 16, quadBuffer);
             GLES20.glEnableVertexAttribArray(aPos);
@@ -429,6 +482,7 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
             GLES20.glVertexAttribPointer(aTex, 2, GLES20.GL_FLOAT, false, 16, quadBuffer);
             GLES20.glEnableVertexAttribArray(aTex);
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
+            if (show) effects.draw(seconds, showState, viewWidth, viewHeight, quadBuffer);
         }
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
     }
@@ -499,6 +553,7 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
                     makeCurrent();
                     if (program != 0) GLES20.glDeleteProgram(program);
                     if (msgProgram != 0) GLES20.glDeleteProgram(msgProgram);
+                    effects.release();
                     if (textureId != 0) GLES20.glDeleteTextures(1, new int[]{textureId}, 0);
                     if (msgTexture != 0) GLES20.glDeleteTextures(1, new int[]{msgTexture}, 0);
                 } catch (RuntimeException ignored) {
@@ -511,6 +566,7 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         }
         program = 0;
         msgProgram = 0;
+        effects.reset();
         textureId = 0;
         msgTexture = 0;
         msgTextureKey = null;
@@ -661,8 +717,20 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     }
 
     private void pushRepeatingRequest() {
-        if (session == null || requestBuilder == null) return;
+        if (session == null || requestBuilder == null) {
+            torchOn = false;
+            return;
+        }
         applyZoom(requestBuilder);
+        // The wallpaper owns the camera, so the flashlight is switched through it.
+        boolean wantTorch = showActive();
+        Boolean hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
+        if (hasFlash != null && hasFlash) {
+            requestBuilder.set(CaptureRequest.CONTROL_AE_MODE, CaptureRequest.CONTROL_AE_MODE_ON);
+            requestBuilder.set(CaptureRequest.FLASH_MODE,
+                    wantTorch ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+        }
+        torchOn = wantTorch;
         try {
             session.setRepeatingRequest(requestBuilder.build(), null, handler);
         } catch (CameraAccessException | IllegalStateException e) {

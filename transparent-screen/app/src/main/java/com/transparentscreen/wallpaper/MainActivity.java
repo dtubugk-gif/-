@@ -3,9 +3,11 @@ package com.transparentscreen.wallpaper;
 import android.Manifest;
 import android.app.Activity;
 import android.app.WallpaperManager;
+import android.appwidget.AppWidgetManager;
 import android.content.ActivityNotFoundException;
 import android.content.ComponentName;
 import android.content.Intent;
+import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -13,6 +15,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.hardware.camera2.CameraCharacteristics;
 import android.hardware.camera2.CameraManager;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.Gravity;
@@ -29,7 +32,8 @@ import android.widget.Toast;
 import java.util.Locale;
 
 /** Setup screen: permission, live preview, zoom, and "Set as wallpaper". */
-public class MainActivity extends Activity implements SurfaceHolder.Callback, CameraRenderer.Listener {
+public class MainActivity extends Activity implements SurfaceHolder.Callback, CameraRenderer.Listener,
+        SharedPreferences.OnSharedPreferenceChangeListener {
 
     private static final int REQUEST_CAMERA = 1;
     private static final float SLIDER_MAX_ZOOM = 6f;
@@ -43,6 +47,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private SeekBar zoomBar;
     private Button permissionButton;
     private View zoomControls;
+    private Button showButton;
 
     private float realisticZoom = 2f;
     private float maxZoom = SLIDER_MAX_ZOOM;
@@ -54,6 +59,37 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         readCameraInfo();
         setContentView(buildLayout());
         updateZoomUi();
+        updateShowButton();
+        Prefs.get(this).registerOnSharedPreferenceChangeListener(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        Prefs.get(this).unregisterOnSharedPreferenceChangeListener(this);
+        super.onDestroy();
+    }
+
+    @Override
+    public void onSharedPreferenceChanged(SharedPreferences prefs, String key) {
+        if (!Prefs.KEY_SHOW_START.equals(key)) return;
+        if (renderer != null) renderer.setShow(Prefs.showStart(this));
+        updateShowButton();
+    }
+
+    private void updateShowButton() {
+        showButton.setText(Prefs.showStart(this) > 0 ? "Stop the show" : "Try the show");
+    }
+
+    private void addInvisibleButton() {
+        AppWidgetManager manager = getSystemService(AppWidgetManager.class);
+        if (Build.VERSION.SDK_INT >= 26 && manager != null && manager.isRequestPinAppWidgetSupported()) {
+            manager.requestPinAppWidget(new ComponentName(this, ShowWidget.class), null, null);
+            Toast.makeText(this, "Place it anywhere – it will be invisible. Tap that spot to start the show.",
+                    Toast.LENGTH_LONG).show();
+        } else {
+            Toast.makeText(this, "Long-press your home screen → Widgets → Transparent Screen",
+                    Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -98,6 +134,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         if (renderer == null) {
             renderer = new CameraRenderer(this, this);
             renderer.setZoom(Prefs.zoom(this));
+            renderer.setShow(Prefs.showStart(this));
         }
         int rotation = getWindowManager().getDefaultDisplay().getRotation() * 90;
         renderer.setSurface(holder.getSurface(), surfaceWidth, surfaceHeight, rotation);
@@ -279,6 +316,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         tip.setPadding(0, 0, 0, dp(12));
         zoomBox.addView(tip);
         panel.addView(zoomBox);
+
+        LinearLayout showRow = new LinearLayout(this);
+        showButton = button("Try the show", false);
+        showButton.setOnClickListener(v -> Prefs.toggleShow(this));
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        showRow.addView(showButton, half);
+        Button addWidget = button("Add invisible button", false);
+        addWidget.setOnClickListener(v -> addInvisibleButton());
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(52), 1f);
+        half2.leftMargin = dp(8);
+        showRow.addView(addWidget, half2);
+        panel.addView(showRow, buttonLp());
 
         Button setWallpaper = button("Set as wallpaper", true);
         setWallpaper.setOnClickListener(v -> setAsWallpaper());

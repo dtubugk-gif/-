@@ -2,4 +2,7 @@
 <resources>
     <string name="app_name">Transparent Screen</string>
     <string name="wallpaper_description">Shows what the back camera sees, so your phone looks see-through.</string>
+    <string name="widget_label">Invisible show button</string>
+    <string name="widget_description">An invisible button. Tap it to start the flashlight, lasers and X-ray show.</string>
+    <string name="widget_preview_text">Invisible\nshow button</string>
 </resources>
