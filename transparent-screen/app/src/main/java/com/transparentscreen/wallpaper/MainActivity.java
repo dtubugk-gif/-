@@ -48,6 +48,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
     private Button permissionButton;
     private View zoomControls;
     private Button showButton;
+    private Button captureButton;
 
     private float realisticZoom = 2f;
     private float maxZoom = SLIDER_MAX_ZOOM;
@@ -80,6 +81,41 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         showButton.setText(Prefs.showStart(this) > 0 ? "Stop the show" : "Try the show");
     }
 
+    private void updateCaptureButton() {
+        if (Build.VERSION.SDK_INT < 30) {
+            captureButton.setText("Full-screen capture: needs Android 11");
+            captureButton.setEnabled(false);
+            return;
+        }
+        captureButton.setText(ScreenCaptureService.isEnabled(this)
+                ? "Full-screen capture: On" : "Full-screen capture: Off");
+    }
+
+    private void setUpFullScreenCapture() {
+        String message = "To save everything on the screen (icons, widgets, the wallpaper show) when you tap "
+                + "the invisible button, turn on \"Transparent Screen capture\" in Accessibility.\n\n"
+                + "It only takes a screenshot at the moment you tap the button. Nothing else on your "
+                + "screen is read.\n\n"
+                + "If the switch is greyed out (Android 13+): open App info → ⋮ menu → "
+                + "\"Allow restricted settings\", then try again.\n\n"
+                + "Without it, the button still saves the wallpaper picture (camera and effects).";
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Full-screen capture")
+                .setMessage(message)
+                .setPositiveButton("Open Accessibility", (d, w) -> {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS));
+                    } catch (ActivityNotFoundException e) {
+                        Toast.makeText(this, "Open Settings → Accessibility", Toast.LENGTH_LONG).show();
+                    }
+                })
+                .setNeutralButton("App info", (d, w) -> startActivity(
+                        new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                Uri.fromParts("package", getPackageName(), null))))
+                .setNegativeButton("Not now", null)
+                .show();
+    }
+
     private void addInvisibleButton() {
         AppWidgetManager manager = getSystemService(AppWidgetManager.class);
         if (Build.VERSION.SDK_INT >= 26 && manager != null && manager.isRequestPinAppWidgetSupported()) {
@@ -97,6 +133,7 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         super.onResume();
         resumed = true;
         updatePermissionUi();
+        updateCaptureButton();
         startPreviewIfPossible();
     }
 
@@ -328,6 +365,18 @@ public class MainActivity extends Activity implements SurfaceHolder.Callback, Ca
         half2.leftMargin = dp(8);
         showRow.addView(addWidget, half2);
         panel.addView(showRow, buttonLp());
+
+        LinearLayout galleryRow = new LinearLayout(this);
+        Button gallery = button("Gallery", false);
+        gallery.setOnClickListener(v -> startActivity(GalleryActivity.intent(this)));
+        galleryRow.addView(gallery, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        captureButton = button("Full-screen capture: Off", false);
+        captureButton.setTextSize(14);
+        captureButton.setOnClickListener(v -> setUpFullScreenCapture());
+        LinearLayout.LayoutParams wide = new LinearLayout.LayoutParams(0, dp(52), 2f);
+        wide.leftMargin = dp(8);
+        galleryRow.addView(captureButton, wide);
+        panel.addView(galleryRow, buttonLp());
 
         Button setWallpaper = button("Set as wallpaper", true);
         setWallpaper.setOnClickListener(v -> setAsWallpaper());

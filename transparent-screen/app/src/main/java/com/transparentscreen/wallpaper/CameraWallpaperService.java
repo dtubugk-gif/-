@@ -8,8 +8,28 @@ import android.service.wallpaper.WallpaperService;
 import android.view.Display;
 import android.view.SurfaceHolder;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /** The live wallpaper: shows the back camera while the home/lock screen is visible. */
 public class CameraWallpaperService extends WallpaperService {
+
+    /** Live engines in this process (touched only on the main thread). */
+    private static final List<CameraEngine> ENGINES = new ArrayList<>();
+
+    /**
+     * Captures the wallpaper that's on screen right now (camera + effects).
+     * Returns false if no wallpaper is showing. Call on the main thread.
+     */
+    static boolean captureVisibleWallpaper(CameraRenderer.FrameCallback callback) {
+        for (CameraEngine e : ENGINES) {
+            if (e.visible && !e.isPreview() && e.renderer != null) {
+                e.renderer.captureFrame(callback);
+                return true;
+            }
+        }
+        return false;
+    }
 
     @Override
     public Engine onCreateEngine() {
@@ -29,6 +49,7 @@ public class CameraWallpaperService extends WallpaperService {
         public void onCreate(SurfaceHolder surfaceHolder) {
             super.onCreate(surfaceHolder);
             setTouchEventsEnabled(false);
+            ENGINES.add(this);
             Prefs.get(CameraWallpaperService.this).registerOnSharedPreferenceChangeListener(this);
         }
 
@@ -57,6 +78,7 @@ public class CameraWallpaperService extends WallpaperService {
 
         @Override
         public void onDestroy() {
+            ENGINES.remove(this);
             Prefs.get(CameraWallpaperService.this).unregisterOnSharedPreferenceChangeListener(this);
             releaseRenderer();
             super.onDestroy();

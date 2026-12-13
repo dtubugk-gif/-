@@ -16,8 +16,8 @@ import android.widget.RemoteViews;
 import android.widget.Toast;
 
 /**
- * A completely invisible home-screen widget. Tapping it starts the show on the wallpaper
- * (flashlight, X-ray, lasers...) and tapping again stops it.
+ * A completely invisible home-screen widget. Each tap captures the screen into the app's
+ * gallery, then starts the show on the wallpaper (flashlight, X-ray, lasers...) or stops it.
  */
 public class ShowWidget extends AppWidgetProvider {
 
@@ -33,7 +33,26 @@ public class ShowWidget extends AppWidgetProvider {
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (ACTION_TOGGLE.equals(intent.getAction())) toggle(context);
+        if (!ACTION_TOGGLE.equals(intent.getAction())) return;
+        Context app = context.getApplicationContext();
+        PendingResult pending = goAsync(); // keep the process alive while the picture is saved
+        buzz(app, Prefs.showStart(app) == 0L);
+        // Capture first, so the show's white flash doesn't end up in the picture.
+        ScreenCapture.capture(app, (file, kind) -> {
+            try {
+                toggle(app);
+                if (file == null) {
+                    Toast.makeText(app, "Couldn't capture the screen", Toast.LENGTH_SHORT).show();
+                } else if (kind == ScreenCapture.Kind.WALLPAPER && !ScreenCaptureService.isEnabled(app)) {
+                    Toast.makeText(app, "Saved to gallery (wallpaper only – turn on Full-screen capture "
+                            + "in the app to include everything on screen)", Toast.LENGTH_LONG).show();
+                } else {
+                    Toast.makeText(app, "Saved to Transparent Screen gallery", Toast.LENGTH_SHORT).show();
+                }
+            } finally {
+                pending.finish();
+            }
+        });
     }
 
     static PendingIntent togglePendingIntent(Context context) {
@@ -44,14 +63,9 @@ public class ShowWidget extends AppWidgetProvider {
 
     static void toggle(Context context) {
         boolean on = Prefs.toggleShow(context);
-        buzz(context, on);
         if (!isOurWallpaperActive(context)) {
             // Without our wallpaper there's nothing to draw on; at least do the flashlight.
             setTorch(context, on);
-            if (on) {
-                Toast.makeText(context, "Set Transparent Screen as your wallpaper to see the full show",
-                        Toast.LENGTH_LONG).show();
-            }
         }
     }
 

@@ -10,6 +10,11 @@ Android live wallpaper that shows the back camera's live view, so the phone look
   "Add invisible button" (pins the widget).
 - `ShowWidget` – a fully transparent home-screen widget. Tapping it toggles the show (vibrates twice for on,
   once for off). If another wallpaper is active it just toggles the flashlight.
+- `ScreenCapture` – each widget tap first saves a picture to the app gallery (`files/gallery`), then toggles the
+  show. Uses `ScreenCaptureService` (an accessibility service whose only job is `takeScreenshot`, Android 11+)
+  for the whole screen when it's switched on; otherwise reads the wallpaper's own frame back from OpenGL.
+- `GalleryActivity` / `ViewerActivity` – grid of captures; view, share (via `GalleryProvider`), save to Photos,
+  delete.
 - `ShowEffects` – the show, drawn over the camera image: white flash → X-ray scan revealing a made-up phone
   teardown → sweeping lasers and sparkles → neon edge-detect "cyber vision" with a radar HUD; loops every 24 s.
   The flashlight is turned on through the wallpaper's own camera session (`FLASH_MODE_TORCH`). The show ends

@@ -42,7 +42,9 @@ import android.view.Surface;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.FloatBuffer;
+import java.util.ArrayList;
 import java.util.Collections;
+import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 
@@ -56,6 +58,11 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     public interface Listener {
         /** Called on the main thread when the camera cannot be used. */
         void onCameraError(String message);
+    }
+
+    public interface FrameCallback {
+        /** Called on the render thread with an upright copy of the screen, or null. */
+        void onFrame(Bitmap bitmap);
     }
 
     private static final String TAG = "TransparentScreen";
@@ -168,6 +175,7 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
     private final ShowEffects.State showState = new ShowEffects.State();
     private long showStartMillis;
     private boolean torchOn;
+    private final List<FrameCallback> captureRequests = new ArrayList<>();
 
     public CameraRenderer(Context context, Listener listener) {
         this.context = context.getApplicationContext();
@@ -219,6 +227,18 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         });
     }
 
+    /** Grabs exactly what is drawn on the next frame (camera image plus effects). */
+    public void captureFrame(FrameCallback callback) {
+        handler.post(() -> {
+            if (released || eglSurface == EGL14.EGL_NO_SURFACE) {
+                callback.onFrame(null);
+                return;
+            }
+            captureRequests.add(callback);
+            drawFrame();
+        });
+    }
+
     /** Zoom factor (1 = whole camera view). A negative value means "realistic" (auto). */
     public void setZoom(float zoom) {
         handler.post(() -> {
@@ -233,6 +253,8 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
         handler.post(() -> {
             released = true;
             wantCamera = false;
+            for (FrameCallback cb : captureRequests) cb.onFrame(null);
+            captureRequests.clear();
             closeCamera();
             teardownGl();
             done.countDown();
@@ -484,7 +506,31 @@ public class CameraRenderer implements SurfaceTexture.OnFrameAvailableListener {
             GLES20.glDrawArrays(GLES20.GL_TRIANGLE_STRIP, 0, 4);
             if (show) effects.draw(seconds, showState, viewWidth, viewHeight, quadBuffer);
         }
+        if (!captureRequests.isEmpty()) deliverCapture();
         EGL14.eglSwapBuffers(eglDisplay, eglSurface);
+    }
+
+    /** Reads the frame that's about to be shown (must run before eglSwapBuffers). */
+    private void deliverCapture() {
+        Bitmap upright = null;
+        try {
+            ByteBuffer pixels = ByteBuffer.allocateDirect(viewWidth * viewHeight * 4).order(ByteOrder.nativeOrder());
+            GLES20.glReadPixels(0, 0, viewWidth, viewHeight, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, pixels);
+            Bitmap raw = Bitmap.createBitmap(viewWidth, viewHeight, Bitmap.Config.ARGB_8888);
+            raw.copyPixelsFromBuffer(pixels);
+            android.graphics.Matrix flip = new android.graphics.Matrix();
+            flip.preScale(1f, -1f); // GL rows start at the bottom
+            upright = Bitmap.createBitmap(raw, 0, 0, viewWidth, viewHeight, flip, false);
+            if (upright != raw) raw.recycle();
+        } catch (RuntimeException | OutOfMemoryError e) {
+            Log.w(TAG, "capture failed", e);
+        }
+        List<FrameCallback> callbacks = new ArrayList<>(captureRequests);
+        captureRequests.clear();
+        for (int i = 0; i < callbacks.size(); i++) {
+            Bitmap b = upright == null ? null : (i == 0 ? upright : upright.copy(Bitmap.Config.ARGB_8888, false));
+            callbacks.get(i).onFrame(b);
+        }
     }
 
     private void drawMessage() {

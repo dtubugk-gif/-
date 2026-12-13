@@ -5,4 +5,7 @@
     <string name="widget_label">Invisible show button</string>
     <string name="widget_description">An invisible button. Tap it to start the flashlight, lasers and X-ray show.</string>
     <string name="widget_preview_text">Invisible\nshow button</string>
+    <string name="accessibility_label">Transparent Screen capture</string>
+    <string name="accessibility_summary">Saves a screenshot when you tap the invisible button</string>
+    <string name="accessibility_description">Lets the invisible home-screen button save a picture of the whole screen to the Transparent Screen gallery. A screenshot is taken only at the moment you tap that button. Nothing on your screen is read, watched or sent anywhere, and pictures stay on your phone unless you share them.</string>
 </resources>
