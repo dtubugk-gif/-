@@ -1,6 +1,7 @@
 package app.duckpilot.core
 
 import kotlin.math.abs
+import kotlin.math.min
 
 /** A gap between two baguettes that the duck has to go through. */
 class Gate(var left: Float) {
@@ -16,6 +17,20 @@ class Gate(var left: Float) {
     var bottom = 1e4f; internal set
     /** How fast the whole pair moves down, or up if negative. */
     var drift = 0f; internal set
+    /** How fast [drift] itself changes. */
+    var bend = 0f; internal set
+
+    /** How far the pair will have moved down [t] seconds from now. */
+    fun slide(t: Float): Float {
+        if (drift == 0f) return 0f
+        val s = min(t, LONGEST)
+        return drift * s + bend * s * s / 2
+    }
+
+    private companion object {
+        /** Predicting a slide for longer than this does more harm than good. */
+        const val LONGEST = 0.8f
+    }
 }
 
 /**
@@ -70,7 +85,7 @@ class Course(private val w: Int) {
             }
             g.odd = 0
             g.ends.addLast(s.bottom); g.endTs.addLast(now)
-            while (now - g.endTs.first() > 0.3) { g.ends.removeFirst(); g.endTs.removeFirst() }
+            while (now - g.endTs.first() > WINDOW) { g.ends.removeFirst(); g.endTs.removeFirst() }
             settle(g)
         }
     }
@@ -80,19 +95,40 @@ class Course(private val w: Int) {
         fun median(xs: List<Float>) = xs.sorted()[xs.size / 2]
         val n = g.ends.size
         val span = (g.endTs.last() - g.endTs.first()).toFloat()
-        g.drift = 0f
+        g.drift = 0f; g.bend = 0f
         if (n >= 8 && span > 0.12f) {
             // The median over pairs half a window apart shrugs off a bad reading.
             val half = n / 2
             val m = median((0 until n - half).map { i ->
                 (g.ends[i + half] - g.ends[i]) / (g.endTs[i + half] - g.endTs[i]).toFloat()
             })
-            if (abs(m) > 10 * u) g.drift = m
+            if (abs(m) > 10 * u) { g.drift = m; if (n >= 10 && span > 0.16f && curve(g)) return }
         }
         val now = g.endTs.last()
         g.bottom = median(g.ends.indices.map { g.ends[it] + g.drift * (now - g.endTs[it]).toFloat() })
         if (g.heights.isNotEmpty()) height = median(g.heights)
         g.top = g.bottom - height
+    }
+
+    /** Follows a sliding pair more closely, as a parabola through the latest readings. */
+    private fun curve(g: Gate): Boolean {
+        val end = g.endTs.last(); val n = g.ends.size
+        // Sums for the normal equations, with time counted back from now.
+        val t = DoubleArray(5); val y = DoubleArray(3)
+        for (i in 0 until n) {
+            val d = g.endTs[i] - end; var p = 1.0
+            for (k in 0..4) { t[k] += p; if (k < 3) y[k] += p * g.ends[i]; p *= d }
+        }
+        val det = t[0] * (t[2] * t[4] - t[3] * t[3]) - t[1] * (t[1] * t[4] - t[3] * t[2]) + t[2] * (t[1] * t[3] - t[2] * t[2])
+        if (abs(det) < 1e-12) return false
+        val at = (y[0] * (t[2] * t[4] - t[3] * t[3]) - t[1] * (y[1] * t[4] - t[3] * y[2]) + t[2] * (y[1] * t[3] - t[2] * y[2])) / det
+        val v = (t[0] * (y[1] * t[4] - y[2] * t[3]) - y[0] * (t[1] * t[4] - t[3] * t[2]) + t[2] * (t[1] * y[2] - y[1] * t[2])) / det
+        val a = (t[0] * (t[2] * y[2] - t[3] * y[1]) - t[1] * (t[1] * y[2] - y[1] * t[2]) + y[0] * (t[1] * t[3] - t[2] * t[2])) / det
+        g.bottom = at.toFloat(); g.drift = v.toFloat()
+        g.bend = (2 * a).toFloat().coerceIn(-300 * u, 300 * u)
+        if (g.heights.isNotEmpty()) height = g.heights.sorted()[g.heights.size / 2]
+        g.top = g.bottom - height
+        return true
     }
 
     private fun slope(g: Gate): Float? {
@@ -106,5 +142,10 @@ class Course(private val w: Int) {
         }
         val den = n * stt - st * st
         return if (den <= 0f) null else -(n * stx - st * sx) / den
+    }
+
+    private companion object {
+        /** Seconds of readings that a slide is worked out from. */
+        const val WINDOW = 0.45
     }
 }

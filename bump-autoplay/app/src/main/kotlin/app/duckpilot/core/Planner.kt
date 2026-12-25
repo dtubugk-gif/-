@@ -193,10 +193,11 @@ class Planner(private val w: Int, private val h: Int) {
             for (g in course.gates) {
                 val l = g.left - moved
                 val side = max(0f, max(l - s.duckX, s.duckX - l - course.width))
-                if (side > r + m) continue
-                // A slide is only trusted for a short while, as it may turn around.
-                val slid = g.drift * min(t, SLIDE)
+                if (side > r + m + if (g.drift == 0f) 0f else MOST * u) continue
+                val slid = g.slide(t)
                 val hi = g.top + slid; val lo = g.bottom + slid
+                // The longer it slides on, the less certain it is where to, so keep further away.
+                val m = if (g.drift == 0f) m else m + min(UNSURE * t * t, MOST) * u
                 for (i in 0 until rows) {
                     val y = top + i * cell
                     chart[row + i] += near(clear(side, y - hi) - r, m) + near(clear(side, lo - y) - r, m)
@@ -222,13 +223,14 @@ class Planner(private val w: Int, private val h: Int) {
         /** Penalty per half step inside something, and what every unit further in adds. */
         private const val HIT = 10f
         private const val DEEPER = 0.5f
-        /** For how long a slide is taken to go on, in seconds. */
-        private const val SLIDE = 0.55f
+        /** Extra distance to keep from sliding ones: this times the seconds ahead squared, and its limit. */
+        private const val UNSURE = 150f
+        private const val MOST = 15f
         private const val OUTSIDE = 500f
         private const val FLAP_COST = 0.03f
-        /** Assumed share of taps that get lost. */
-        private const val LOSS = 0.05f
-        private const val NEAR = 1f
+        /** Share of taps to allow for getting lost. More caution than this costs more than it saves. */
+        private const val LOSS = 0.002f
+        private const val NEAR = 6f
         /** Duck half-size at 360 px width. */
         private const val RADIUS = 20f
         private const val MARGIN = 17f
