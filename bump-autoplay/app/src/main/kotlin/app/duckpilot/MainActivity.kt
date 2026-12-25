@@ -38,7 +38,7 @@ class MainActivity : Activity() {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         }
         start = add(box, "") { if (Engine.capturing) CaptureService.stop(this) else ask() }
-        share = add(box, "Share the last crash recording") { shareCrash() }
+        share = add(box, "Share the best round's crash") { shareCrash() }
         setContentView(ScrollView(this).apply { addView(box) })
     }
 

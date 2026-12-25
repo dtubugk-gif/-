@@ -9,7 +9,8 @@ class Frame(val w: Int, val h: Int, val rgba: ByteArray, val stride: Int = w * 4
 
 /**
  * A pair of baguettes as seen in one frame. [top] is where the upper one ends and [bottom] where the
- * lower one begins; both are null while the pair is too far left for a clean look at its ends.
+ * lower one begins. [left] is null once the front edge has reached
+ * the duck, and [top] when something may be covering it.
  */
 class Seen(val left: Float?, val top: Float?, val bottom: Float?)
 
@@ -87,7 +88,7 @@ class Vision(private val w: Int, private val h: Int) {
 
     private fun gates(): List<Seen> {
         val a = (ZONE * u).toInt(); val z = (333 * u).toInt()
-        val ends = (CLEAN * u).toInt()
+        val clean = (CLEAN * u).toInt()
         val out = ArrayList<Seen>()
         var start = -1; var miss = 0
         val tops = ArrayList<Float>(); val bottoms = ArrayList<Float>()
@@ -97,10 +98,8 @@ class Vision(private val w: Int, private val h: Int) {
             if (up > 0 || low > 0) {
                 if (start < 0) start = x
                 miss = 0
-                if (x >= ends) {
-                    tops.add(if (up > 0) up.toFloat() else ceil)
-                    bottoms.add(if (low > 0) low.toFloat() else floor)
-                }
+                if (x >= clean) tops.add(if (up > 0) up.toFloat() else ceil)
+                bottoms.add(if (low > 0) low.toFloat() else floor)
             } else if (start >= 0 && ++miss > 2) {
                 if (x - miss - start >= 5) out.add(Seen(
                     if (start > a + 1) start.toFloat() else null,
@@ -172,9 +171,10 @@ class Vision(private val w: Int, private val h: Int) {
 
     companion object {
         const val WIDTH = 360
-        /** Baguettes are looked for right of the duck's speed sticker, and measured right of the score. */
-        private const val ZONE = 200
-        private const val CLEAN = 236
+        /** Baguettes are looked for from just in front of the duck to the edge of the screen. */
+        private const val ZONE = 143
+        /** Left of this the score and the speed sticker can cover the end of an upper baguette. */
+        private const val CLEAN = 234
         /** Centre of the "Play again" button, as fractions of the screen. */
         const val AGAIN_X = 0.6f
         const val AGAIN_Y = 0.754f

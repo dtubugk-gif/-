@@ -15,8 +15,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
 /**
- * Keeps the last few seconds of a round and writes them to Downloads when the duck crashes, so a
- * crash can be looked at afterwards. Nothing leaves the phone unless the user shares the file.
+ * Keeps the last few seconds of a round and writes them to Downloads when the duck crashes, so the
+ * crash can be looked at afterwards. Only the best round since pressing play is kept. Nothing leaves the phone unless the user shares the file.
  */
 class Recorder(private val context: Context) {
     private class Shot(val t: Double, val jpeg: ByteArray)
@@ -26,6 +26,9 @@ class Recorder(private val context: Context) {
     private val rows = ArrayDeque<String>()
     private var lastShot = 0.0
     @Volatile private var busy = false
+    private var best = -1
+
+    fun newSession() { handler.post { best = -1; rows.clear(); shots.clear() } }
 
     fun add(f: Frame, t: Double, s: Pilot.Step, p: Pilot) {
         val q = p.physics
@@ -44,21 +47,21 @@ class Recorder(private val context: Context) {
                 val out = ByteArrayOutputStream()
                 bmp.compress(Bitmap.CompressFormat.JPEG, 70, out)
                 bmp.recycle()
-                shots.addLast(Shot(t, out.toByteArray())); if (shots.size > 50) shots.removeFirst()
+                shots.addLast(Shot(t, out.toByteArray())); if (shots.size > 90) shots.removeFirst()
                 busy = false
             }
         }
     }
 
-    fun save() = handler.post {
-        if (rows.size < 60) return@post
+    fun save(score: Int) = handler.post {
+        if (rows.size < 60 || score < best) { rows.clear(); shots.clear(); return@post }
+        best = score
         runCatching {
             val db = context.contentResolver
             val prefs = context.getSharedPreferences("recorder", Context.MODE_PRIVATE)
-            // Only the latest crash is kept.
             prefs.getString("uri", null)?.let { old -> runCatching { db.delete(Uri.parse(old), null, null) } }
             val uri = db.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {
-                put(MediaStore.Downloads.DISPLAY_NAME, "duck-pilot-last-crash.zip")
+                put(MediaStore.Downloads.DISPLAY_NAME, "duck-pilot-best-round-$score.zip")
                 put(MediaStore.Downloads.MIME_TYPE, "application/zip")
             })!!
             ZipOutputStream(db.openOutputStream(uri)!!).use { zip ->

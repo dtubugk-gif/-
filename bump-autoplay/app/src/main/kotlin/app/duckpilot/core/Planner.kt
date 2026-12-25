@@ -109,7 +109,9 @@ class Planner(private val w: Int, private val h: Int) {
             val l = g.left - moved
             val side = max(0f, max(l - s.duckX, s.duckX - l - course.width))
             if (side > r + MARGIN * u) continue
-            for (into in floatArrayOf(y - g.top, g.bottom - y)) {
+            // A slide is only trusted for a short while, as it may turn around.
+            val slid = g.drift * min(t, 0.35f)
+            for (into in floatArrayOf(y - g.top - slid, g.bottom + slid - y)) {
                 val gap = (if (into <= 0) side else hypot(side, into)) - r
                 if (gap < 0) return -1f
                 c += near(gap, MARGIN * u)

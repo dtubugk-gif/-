@@ -23,8 +23,8 @@ Android app that plays the "Tap to flap" duck game inside Bump and keeps startin
 - `TapService` (accessibility) sends the tap, and only while Bump is the app in front. It
   presses "Play again" after a crash and stops when "Best" on the panel has three digits.
 
-After a crash the last few seconds are saved to `Downloads/duck-pilot-last-crash.zip` (frames and a
-log). **Share the last crash recording** in the app sends it wherever you choose; it is what is
+The end of the best round is saved to `Downloads/duck-pilot-best-round-<score>.zip` (frames and a
+log). **Share the best round's crash** in the app sends it wherever you choose; it is what is
 needed to tune the pilot if it keeps hitting something.
 
 ## Build and test
@@ -34,3 +34,6 @@ needed to tune the pilot if it keeps hitting something.
 
 The simulator's colours, sizes, speed and physics come from a recording of the real game. How far
 apart in height two gaps can be is a guess, and so is anything that only appears at higher scores.
+
+Known gap: `AllChangesTest` (faster, moving and narrower gaps all at once) does not reach 100 in
+every game. Whether the real game ever does this is not known.

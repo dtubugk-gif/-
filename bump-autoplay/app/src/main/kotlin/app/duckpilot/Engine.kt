@@ -55,7 +55,7 @@ object Engine {
 
     fun setPlaying(on: Boolean) {
         if (on == playing) return
-        if (on) { resetWanted = true; bestChecked = false; round = 0 }
+        if (on) { resetWanted = true; bestChecked = false; round = 0; recorder?.newSession() }
         playing = on
         say(if (on) "Looking for the duck…" else "Start autoplay")
     }
@@ -86,6 +86,7 @@ object Engine {
         val shotNs = image.timestamp.let { if (abs(System.nanoTime() - it) < 500_000_000L) it else System.nanoTime() }
 
         val before = p.phase
+        val score = p.course.passed
         val step = p.onFrame(frame, shotNs / 1e9, System.nanoTime() / 1e9, bestChecked || p.phase == Pilot.Phase.GAME_OVER)
         when (step.tap) {
             Pilot.Tap.FLAP -> taps.tap(screenW * Vision.FLAP_X, screenH * Vision.FLAP_Y)
@@ -97,7 +98,7 @@ object Engine {
         if (step.phase == Pilot.Phase.PLAYING && before != Pilot.Phase.PLAYING) round++
         if (step.phase == Pilot.Phase.GAME_OVER && (step.scene.bestDigits ?: 0) >= 3) reached++ else reached = 0
         if (step.crashed) {
-            recorder?.save()
+            recorder?.save(score)
             val q = p.physics.params
             app.getSharedPreferences("physics", Context.MODE_PRIVATE).edit()
                 .putFloat("gravity", q.gravity).putFloat("flap", q.flap).putFloat("latency", q.latency).apply()

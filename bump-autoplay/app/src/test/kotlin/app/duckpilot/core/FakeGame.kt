@@ -9,17 +9,25 @@ import kotlin.math.min
  * Stand-in for the real game. Sizes, colours, speed and physics come from a recording of it and vary
  * a little with the seed; how far one gap can be from the next is a guess.
  */
-class FakeGame(seed: Long) {
+class FakeGame(seed: Long, private val change: Change = Change.NONE) {
+    /** What gets harder from the 20th baguette on. The real game's later stages are not known. */
+    enum class Change { NONE, FASTER, MOVING, NARROWER, ALL }
+
+    private fun has(c: Change) = change == c || change == Change.ALL
+    private val late get() = ((score - 20) / 40f).coerceIn(0f, 1f)
     val w = 360
     val h = 780
     private val rnd = Random(seed)
     private fun near(x: Float, by: Float) = x * (1 + (rnd.nextFloat() * 2 - 1) * by)
     val gravity = near(2350f, 0.1f)
     val flap = near(585f, 0.07f)
-    val speed = near(180f, 0.15f)
+    private val baseSpeed = near(180f, 0.15f)
+    val speed get() = baseSpeed * (if (has(Change.FASTER)) 1 + 0.8f * late else 1f)
     val tapLag = 0.012 + rnd.nextDouble() * 0.03
 
-    private class Pipe(var x: Float, val top: Float) { var passed = false }
+    private class Pipe(var x: Float, val base: Float, val gap: Float, val swing: Float, val phase: Float) {
+        var top = base
+        var passed = false }
     private val pipes = ArrayList<Pipe>()
     private var nextIn = 60f
     private var duckY = 340f
@@ -52,21 +60,22 @@ class FakeGame(seed: Long) {
         duckY = min(duckY + vy * dt, 597f)
         path.add(duckY)
         if (dead) return
-        for (p in pipes) p.x -= speed * dt
+        for (p in pipes) { p.x -= speed * dt; p.top = p.base + p.swing * kotlin.math.sin(2.2 * time + p.phase).toFloat() }
         pipes.removeAll { it.x < -90 }
         nextIn -= speed * dt
-        if (nextIn <= 0) { pipes.add(Pipe(345f, 110f + rnd.nextFloat() * 240)); nextIn = 299f }
+        if (nextIn <= 0) { pipes.add(Pipe(345f, 110f + rnd.nextFloat() * 240, if (has(Change.NARROWER)) 165 - 30 * late else 165f,
+            if (has(Change.MOVING)) 45 * late else 0f, rnd.nextFloat() * 6)); nextIn = 299f }
         if (duckY >= 590) dead = true
         for (p in pipes) {
             val side = max(0f, max(p.x - DUCK_X, DUCK_X - p.x - 82))
-            for (into in floatArrayOf(duckY - p.top, p.top + 165 - duckY)) if (hypot(side, max(0f, into)) < 18) dead = true
+            for (into in floatArrayOf(duckY - p.top, p.top + p.gap - duckY)) if (hypot(side, max(0f, into)) < 18) dead = true
             if (!p.passed && p.x + 41 < DUCK_X) { p.passed = true; score++ }
         }
     }
 
     fun render(): Frame {
         val px = BACKDROP.copyOf()
-        for (p in pipes) for (y in 40 until 603) if (y < p.top || y > p.top + 165) for (x in 0 until 82) {
+        for (p in pipes) for (y in 40 until 603) if (y < p.top || y > p.top + p.gap) for (x in 0 until 82) {
             val k = (x * 7 + y * 3 + (x * y) % 13) % 60
             put(px, p.x.toInt() + x, y, 125 + k * 3 / 2, 62 + k * 5 / 4, 18 + k)
         }
