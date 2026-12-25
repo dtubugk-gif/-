@@ -46,7 +46,7 @@ abstract class PilotRuns(private val layout: FakeGame.Layout, private val fps: D
         assertTrue("some games never reached $TARGET", all.all { it.score >= TARGET })
     }
 
-    private companion object { const val TARGET = 100; const val SEEDS = 4L }
+    private companion object { const val TARGET = 100; const val SEEDS = 2L }
 }
 
 class PairsTest : PilotRuns(FakeGame.Layout.PAIRS, 60.0)

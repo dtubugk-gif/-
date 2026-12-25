@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">Duck Pilot</string>
+    <string name="service_description">Taps the screen to play the duck game in Bump. It only taps while Bump is the app in front, and it never reads or stores what other apps show.</string>
+</resources>

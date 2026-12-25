@@ -45,12 +45,16 @@ class Vision(private val w: Int, private val h: Int) {
     private val stack = IntArray(gw * gh)
     private var hardGrid = ByteArray(gw * gh)
     private var prevHard = ByteArray(gw * gh)
+    private val raw = ByteArray(gw * gh)
+    private var vote = FloatArray(gw * gh)
+    private var prevVote = FloatArray(gw * gh)
     private var softGrid = ByteArray(gw * gh)
     private var carry = 0f
     private var floor = h * 0.772f
 
     fun reset() {
         prevHard.fill(0)
+        prevVote.fill(0f)
         carry = 0f
         floor = h * 0.772f
     }
@@ -99,10 +103,23 @@ class Vision(private val w: Int, private val h: Int) {
 
         buildMask()
         open(2)
-        val blobs = split()
-        if (visible) patchBehindDuck(dx, dy, shift)
+        if (visible) hidden(dx, dy) { mask[it] = 0 }
+        carry += shift / 2
+        val moved = carry.toInt()
+        carry -= moved
+        classify(moved)
+        val blobs = ArrayList<Blob>()
+        group(hardGrid, true, blobs); group(softGrid, false, blobs)
+        // Behind the duck the previous picture, moved along with the scenery, stands in for the camera.
+        if (visible) hidden(dx, dy) {
+            val known = it % gw + moved < gw
+            hardGrid[it] = if (known) prevHard[it + moved] else 0
+            vote[it] = if (known) prevVote[it + moved] else 0f
+            softGrid[it] = 0
+        }
         val clear = distance()
         val t = prevHard; prevHard = hardGrid; hardGrid = t
+        val v = prevVote; prevVote = vote; vote = v
         return Scene(visible, dx, dy, floor, top + 0f, blobs, clear, softGrid.copyOf(), gw, gh)
     }
 
@@ -164,87 +181,107 @@ class Vision(private val w: Int, private val h: Int) {
         }
     }
 
-    private fun split(): List<Blob> {
-        label.fill(0); hardGrid.fill(0); softGrid.fill(0)
-        val out = ArrayList<Blob>()
-        var id = 0
-        for (s in mask.indices) {
-            if (mask[s].toInt() == 0 || label[s] != 0) continue
-            id++
-            var sp = 0; var count = 0
+    /**
+     * Decides for every covered cell whether it belongs to a sharp cloud or a blurred one.
+     *
+     * Each cell asks the edges directly left, right, above and below it. Clouds often overlap, so
+     * judging a whole connected shape at once would turn walls into scenery and scenery into walls.
+     * Verdicts are averaged with the neighbours and with the previous frame.
+     */
+    private fun classify(moved: Int) {
+        raw.fill(0)
+        for (gy in 0 until gh) scan(gy * gw, gw, 1) { at, dir -> edge(at * 2, gy * 2, dir, 0) }
+        for (gx in 0 until gw) scan(gx, gh, gw) { at, dir -> edge(gx * 2, at * 2, 0, dir) }
+        hardGrid.fill(0); softGrid.fill(0)
+        for (gy in 0 until gh) for (gx in 0 until gw) {
+            val o = gy * gw + gx
+            if (mask[o].toInt() == 0) { vote[o] = 0f; continue }
+            var sum = 0; var n = 0
+            for (j in -2..2) for (i in -2..2) {
+                val y = gy + j * 2; val x = gx + i * 2
+                if (y !in 0 until gh || x !in 0 until gw) continue
+                val q = y * gw + x
+                if (mask[q].toInt() != 0) { sum += raw[q]; n++ }
+            }
+            val now = sum.toFloat() / n
+            val old = if (gx + moved < gw) prevVote[o + moved] else 0f
+            // Something clearly seen as a wall stays one for a while, even if a blur drifts over it.
+            val k = if (old > 0.8f && now < old) 0.06f else 0.3f
+            val v = if (old == 0f) now else old + (now - old) * k
+            vote[o] = v
+            // Undecided counts as a wall.
+            if (v > -0.8f) hardGrid[o] = 1 else softGrid[o] = 1
+        }
+    }
+
+    /** Walks one row or column and gives each covered stretch the verdict of its two ends. */
+    private inline fun scan(base: Int, len: Int, step: Int, judge: (Int, Int) -> Int) {
+        var i = 0
+        while (i < len) {
+            if (mask[base + i * step].toInt() == 0) { i++; continue }
+            val a = i
+            while (i < len && mask[base + i * step].toInt() != 0) i++
+            val v = judge(a, -1) + judge(i - 1, 1)
+            for (k in a until i) { val o = base + k * step; raw[o] = (raw[o] + v).toByte() }
+        }
+    }
+
+    /** Collects connected cells of [grid]; specks are dropped from it. */
+    private fun group(grid: ByteArray, hard: Boolean, out: MutableList<Blob>) {
+        label.fill(0)
+        for (s in grid.indices) {
+            if (grid[s].toInt() == 0 || label[s] != 0) continue
+            var sp = 0; var end = 0
             var l = gw; var r = 0; var t = gh; var b = 0
-            stack[sp++] = s; label[s] = id
-            while (sp > 0) {
-                val p = stack[--sp]
-                count++
+            stack[end++] = s; label[s] = 1
+            while (sp < end) {
+                val p = stack[sp++]
                 val x = p % gw; val y = p / gw
                 if (x < l) l = x; if (x > r) r = x; if (y < t) t = y; if (y > b) b = y
                 for (d in 0 until 4) {
                     val q = when (d) { 0 -> p - 1; 1 -> p + 1; 2 -> p - gw; else -> p + gw }
-                    if (q in mask.indices && mask[q].toInt() != 0 && label[q] == 0) { label[q] = id; stack[sp++] = q }
+                    if (q in grid.indices && grid[q].toInt() != 0 && label[q] == 0) { label[q] = 1; stack[end++] = q }
                 }
             }
-            if (count < 60) continue
-            val hard = isSharp(id, l, r, t, b)
-            val g = if (hard) hardGrid else softGrid
-            for (y in t..b) for (x in l..r) if (label[y * gw + x] == id) g[y * gw + x] = 1
+            if (end < 40) { for (i in 0 until end) grid[stack[i]] = 0; continue }
             out.add(Blob(l * 2, r * 2 + 1, t * 2, b * 2 + 1, hard))
         }
-        return out
     }
 
-    /** Compares the steepest 4 px of each side edge with the whole transition from sky to cloud. */
-    private fun isSharp(id: Int, l: Int, r: Int, t: Int, b: Int): Boolean {
-        var sharp = 0; var blurred = 0
-        for (gy in t..b) {
-            var a = l
-            while (a <= r && label[gy * gw + a] != id) a++
-            if (a > r) continue
-            var c = r
-            while (label[gy * gw + c] != id) c--
-            when (edge(gy * 2, a * 2, -1)) { 1 -> sharp++; -1 -> blurred++ }
-            when (edge(gy * 2, c * 2 + 1, 1)) { 1 -> sharp++; -1 -> blurred++ }
-        }
-        return sharp + blurred < 4 || sharp * 5 >= (sharp + blurred) * 2
-    }
-
-    private fun edge(y: Int, x: Int, dir: Int): Int {
-        val a = x - dir * 9
-        val z = x + dir * 9
-        if (min(a, z) < left || max(a, z) >= right) return 0
-        val total = level(y, z) - level(y, a)
+    /**
+     * Looks across a cloud's edge at (x, y), where (dx, dy) points out to the sky, and compares the
+     * steepest 4 px with the whole transition. @return 1 sharp, -1 blurred, 0 can't tell
+     */
+    private fun edge(x: Int, y: Int, dx: Int, dy: Int): Int {
+        val ax = x - dx * 9; val zx = x + dx * 9
+        val ay = y - dy * 9; val zy = y + dy * 9
+        if (min(ax, zx) < left || max(ax, zx) >= right - 1) return 0
+        if (min(ay, zy) < top || max(ay, zy) >= floor.toInt() - 2) return 0
+        val total = level(zx, zy) - level(ax, ay)
         if (total < 60) return 0
         var steep = 0
-        var i = -9
-        while (i + 4 <= 9) {
-            steep = max(steep, level(y, x + dir * (i + 4)) - level(y, x + dir * i))
-            i++
+        for (i in -9..5) {
+            val d = level(x + dx * (i + 4), y + dy * (i + 4)) - level(x + dx * i, y + dy * i)
+            if (d > steep) steep = d
         }
         return if (steep * 100 >= total * 62) 1 else -1
     }
 
-    private fun level(y: Int, x: Int): Int = (blue[y * w + x] + blue[(y + 1) * w + x]) / 2
-
-    /**
-     * The duck, its trail and the speed sticker above it hide whatever is behind them. There the
-     * previous picture, moved along with the scenery, is used in place of what the camera sees.
-     */
-    private fun patchBehindDuck(dx: Float, dy: Float, shift: Float) {
-        carry += shift / 2
-        val s = carry.toInt()
-        carry -= s
-        val u = w / 360f
-        fill(0f, dx + 27 * u, dy - 30 * u, dy + 30 * u, s)
-        fill(dx - 45 * u, dx + 72 * u, dy - 80 * u, dy - 30 * u, s)
+    private fun level(x: Int, y: Int): Int {
+        val o = y * w + x
+        return (blue[o] + blue[o + 1] + blue[o + w] + blue[o + w + 1]) / 4
     }
 
-    private fun fill(x0: Float, x1: Float, y0: Float, y1: Float, s: Int) {
-        for (y in max(0, (y0 / 2).toInt())..min(gh - 1, (y1 / 2).toInt())) {
-            for (x in max(0, (x0 / 2).toInt())..min(gw - 1, (x1 / 2).toInt())) {
-                val from = x + s
-                hardGrid[y * gw + x] = if (from < gw) prevHard[y * gw + from] else 0
-                softGrid[y * gw + x] = 0
-            }
+    /** Visits every cell the trail (which can bend, so at any height), duck or sticker may cover. */
+    private inline fun hidden(dx: Float, dy: Float, visit: (Int) -> Unit) {
+        val u = w / 360f
+        val behind = ((dx - 21 * u) / 2).toInt()
+        val duckEnd = ((dx + 27 * u) / 2).toInt()
+        val stickerEnd = ((dx + 72 * u) / 2).toInt()
+        for (y in 0 until gh) {
+            val d = y * 2 - dy
+            val end = if (d in -80 * u..-30 * u) stickerEnd else if (d in -30 * u..30 * u) duckEnd else behind
+            for (x in 0..min(end, gw - 1)) visit(y * gw + x)
         }
     }
 

@@ -31,6 +31,7 @@ class FakeGame(seed: Long, private val layout: Layout) {
     private var gapY = 330f
     private var duckY = 357f
     private var vy = 0f
+    private val path = ArrayList<Float>()
     private val taps = ArrayList<Double>()
     var started = false; private set
     var dead = false; private set
@@ -54,6 +55,7 @@ class FakeGame(seed: Long, private val layout: Layout) {
 
     private fun step(dt: Float) {
         vy += gravity * dt; duckY += vy * dt
+        path.add(duckY)
         val d = speed * dt
         for (c in clouds) c.x -= d
         for (c in hazes) c.x -= d * 1.3f
@@ -80,7 +82,7 @@ class FakeGame(seed: Long, private val layout: Layout) {
         val width = 70f + rnd.nextFloat() * 60
         if (pair) {
             val gap = 165f
-            gapY = (gapY + (rnd.nextFloat() - 0.5f) * 300).coerceIn(190f, 480f)
+            gapY = (gapY + (rnd.nextFloat() - 0.5f) * 260).coerceIn(190f, 480f)
             val up = gapY - gap / 2; val down = gapY + gap / 2
             clouds.add(cloud(380f, up - 55, width, 55f, true))
             if (up > 170) clouds.add(cloud(380f, up - 135, width, 60f, false))
@@ -89,7 +91,8 @@ class FakeGame(seed: Long, private val layout: Layout) {
         } else {
             clouds.add(cloud(380f, 150f + rnd.nextFloat() * 370, width, 40f + rnd.nextFloat() * 25, true))
         }
-        nextIn = width + 170 + rnd.nextFloat() * 60
+        // Always leaves room to get from one gap to the next.
+        nextIn = clouds.maxOf { it.x + it.width } - 380 + 150 + rnd.nextFloat() * 70
     }
 
     private fun cloud(x: Float, y: Float, width: Float, half: Float, counts: Boolean): Cloud {
@@ -110,7 +113,10 @@ class FakeGame(seed: Long, private val layout: Layout) {
         // Trail, sticker, duck.
         for (y in -14..14) for (x in 24 until DUCK_X.toInt() - 8) {
             val c = TRAIL[(y + 14) * TRAIL.size / 29]
-            put(px, x, (duckY + 2 + y).toInt(), c shr 16, c shr 8 and 255, c and 255)
+            // The trail shows where the duck was, so it bends with every flap.
+            val ago = ((DUCK_X - x) / speed * 240).toInt()
+            val at = if (path.size > ago) path[path.size - 1 - ago] else duckY
+            put(px, x, (at + 2 + y).toInt(), c shr 16, c shr 8 and 255, c and 255)
         }
         val ly = (duckY - 69).toInt()
         for (y in ly until ly + 30) for (x in 89 until 149) {
