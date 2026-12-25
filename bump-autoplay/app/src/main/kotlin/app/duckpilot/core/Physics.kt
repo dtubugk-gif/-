@@ -41,6 +41,8 @@ class Physics(private val w: Int, start: Params) {
     private var t = -1.0
     private var base = 0f
     private val pending = ArrayDeque<Double>()
+    /** When the last tap that seemed to do nothing was sent. */
+    private var written = -10.0
 
     private class Segment(val tap: Double) {
         val ts = ArrayList<Double>()
@@ -56,7 +58,7 @@ class Physics(private val w: Int, start: Params) {
     val pendingTaps: List<Double> get() = pending
 
     fun restart() {
-        t = -1.0; pending.clear(); ignoredTaps = 0; lastFlapSeen = -1.0
+        t = -1.0; pending.clear(); written = -10.0; ignoredTaps = 0; lastFlapSeen = -1.0
         seg = Segment(-1.0); prev = null
     }
 
@@ -75,17 +77,20 @@ class Physics(private val w: Int, start: Params) {
         if (dt <= 0f) return
         val g = params.gravity
         val predicted = y + v * dt + 0.5f * g * dt * dt
-        val oldest = pending.firstOrNull()
+        // A tap written off as lost may still have been carried out, just late.
+        val oldest = pending.firstOrNull() ?: written.takeIf { now - it < 0.25 }
         val unit = w / 360f
 
         // A flap shows up as the duck being clearly higher than free fall allows.
         if (oldest != null && now - oldest > 0.004 && my < predicted - max(2.2f * unit, 0.10f * params.flap * dt)) {
-            pending.removeFirst()
+            if (pending.isNotEmpty()) pending.removeFirst()
+            written = -10.0
             ignoredTaps = 0; flapsSeen++
             finishSegment()
             seg = Segment(oldest)
             // The flap happened somewhere since the last frame; solve for when from how high it got.
-            val since = ((predicted - my) / max(1f, v + g * dt + params.flap)).coerceIn(0f, dt)
+            var since = ((predicted - my) / max(1f, v + g * dt + params.flap)).coerceIn(0f, dt)
+            since = ((predicted - my) / max(1f, v + g * (dt - since) + params.flap)).coerceIn(0f, dt)
             y = my; v = -params.flap + g * since
             pyy = 2f; pyv = 0f; pvv = sq(params.flap * 0.25f)
             lastFlapSeen = now
@@ -98,12 +103,30 @@ class Physics(private val w: Int, start: Params) {
             val r = my - y
             y += k * r; v += kv * r
             pvv -= kv * pyv; pyv *= 1 - k; pyy *= 1 - k
-            while (pending.isNotEmpty() && now - pending.first() > params.latency + 0.16) {
-                pending.removeFirst(); ignoredTaps++
+            while (pending.isNotEmpty() && now - pending.first() > params.latency + 0.05) {
+                written = pending.removeFirst(); ignoredTaps++
             }
         }
         seg.ts.add(now); seg.ys.add(my)
         t = now
+    }
+
+    /** Moves the estimate along for a frame in which the duck could not be found. */
+    fun coast(now: Double) {
+        if (t < 0) return
+        var dt = (now - t).toFloat()
+        if (dt <= 0f) return
+        while (pending.isNotEmpty() && pending.first() + params.latency < now) {
+            val part = (pending.removeFirst() + params.latency - t).toFloat().coerceIn(0f, dt)
+            y += v * part + 0.5f * params.gravity * part * part
+            v = -params.flap; t += part; dt -= part
+            lastFlapSeen = now
+        }
+        y += v * dt + 0.5f * params.gravity * dt * dt; v += params.gravity * dt
+        t = now
+        // The next sighting should count for much more than this guess.
+        pyy = 60f; pyv = 0f; pvv = sq(params.flap * 0.3f)
+        seg = Segment(-1.0); prev = null
     }
 
     private fun hover(now: Double, my: Float) {

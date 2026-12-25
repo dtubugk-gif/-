@@ -68,7 +68,7 @@ class MainActivity : Activity() {
     private fun show() {
         val on = TapService.instance != null
         state.text = when {
-            !on -> "Plays the duck game in Bump until BEST reaches 100.\n\nFirst, turn on Duck Pilot under Accessibility → Installed apps."
+            !on -> "Plays the duck game in Bump, round after round, until you stop it.\n\nFirst, turn on Duck Pilot under Accessibility → Installed apps."
             Engine.capturing -> "Ready. Open the duck game in Bump and press the green button at the bottom."
             else -> "Tapping is on. Press start, allow screen sharing (entire screen), then open the duck game in Bump."
         }

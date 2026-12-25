@@ -2,7 +2,6 @@ package app.duckpilot
 
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.PixelFormat
@@ -10,12 +9,10 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.Looper
-import android.view.Display
 import android.view.Gravity
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.widget.TextView
-import app.duckpilot.core.BestScore
 
 /** Sends the taps, knows which app is in front, and shows the start/stop button. */
 class TapService : AccessibilityService() {
@@ -67,28 +64,6 @@ class TapService : AccessibilityService() {
         )
     }
 
-    /** Takes one full-resolution screenshot and counts the digits after "BEST". */
-    fun readBest(done: (Int?) -> Unit) {
-        takeScreenshot(Display.DEFAULT_DISPLAY, mainExecutor, object : TakeScreenshotCallback {
-            override fun onSuccess(shot: ScreenshotResult) {
-                val digits = runCatching {
-                    val hw = Bitmap.wrapHardwareBuffer(shot.hardwareBuffer, shot.colorSpace)!!
-                    val bmp = hw.copy(Bitmap.Config.ARGB_8888, false)
-                    val x0 = (bmp.width * BestScore.X0).toInt(); val x1 = (bmp.width * BestScore.X1).toInt()
-                    val y0 = (bmp.height * BestScore.Y0).toInt(); val y1 = (bmp.height * BestScore.Y1).toInt()
-                    val w = x1 - x0; val h = y1 - y0
-                    val px = IntArray(w * h)
-                    bmp.getPixels(px, 0, w, x0, y0, w, h)
-                    BestScore.digits(px, w, h)
-                }.getOrNull()
-                shot.hardwareBuffer.close()
-                done(digits)
-            }
-
-            override fun onFailure(errorCode: Int) = done(null)
-        })
-    }
-
     fun showButton() = main.post {
         if (button != null) return@post
         val d = resources.displayMetrics.density
@@ -123,6 +98,11 @@ class TapService : AccessibilityService() {
     fun refresh() = main.post {
         val b = button ?: return@post
         b.text = if (Engine.playing) "■  ${Engine.status}" else "▶  ${Engine.status}"
+        // Without this the screen can switch off in the middle of a long round.
+        val lp = b.layoutParams as WindowManager.LayoutParams
+        val awake = WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        val flags = if (Engine.playing) lp.flags or awake else lp.flags and awake.inv()
+        if (flags != lp.flags) { lp.flags = flags; getSystemService(WindowManager::class.java).updateViewLayout(b, lp) }
         b.background = GradientDrawable().apply {
             cornerRadius = 100f
             setColor(if (Engine.playing) 0xE6C62828.toInt() else 0xE6207A3C.toInt())

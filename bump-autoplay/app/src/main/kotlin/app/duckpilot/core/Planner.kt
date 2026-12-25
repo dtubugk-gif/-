@@ -26,11 +26,17 @@ class Planner(private val w: Int, private val h: Int) {
 
     private class Layer(cap: Int) {
         val y = FloatArray(cap); val v = FloatArray(cap); val cost = FloatArray(cap)
-        val first = BooleanArray(cap)
+        /** Step of the first flap, or [NEVER]. */
+        val first = IntArray(cap)
         var n = 0
     }
 
-    class Plan(val flapNow: Boolean, /** Seconds survived in the best plan. */ val safeFor: Float)
+    class Plan(
+        /** Seconds until the first flap of the best plan; null if it has none. */
+        val flapIn: Float?,
+        /** Seconds survived in the best plan. */
+        val safeFor: Float,
+    )
 
     /**
      * @param frameAge time from the frame until a tap sent now would take effect
@@ -51,8 +57,8 @@ class Planner(private val w: Int, private val h: Int) {
         val late = pending.filter { it > frameAge }.map { it - frameAge }
 
         cur.n = 0
-        put(cur, y, v, 0f, false)
-        var bestFirst = false
+        put(cur, y, v, 0f, NEVER)
+        var bestFirst = NEVER
         var alive = 0
         val steps = (HORIZON / DT).toInt()
         for (k in 0 until steps) {
@@ -75,7 +81,7 @@ class Planner(private val w: Int, private val h: Int) {
                     val c = cost(s, course, yy, at)
                     if (c < 0) continue
                     val total = cur.cost[i] + c + if (flap) 0.05f else 0f
-                    offer(yy, vv, total, if (k == 0) flap else cur.first[i])
+                    offer(yy, vv, total, if (flap && cur.first[i] == NEVER) k else cur.first[i])
                 }
             }
             if (next.n == 0) break
@@ -92,9 +98,9 @@ class Planner(private val w: Int, private val h: Int) {
                 if (c < best) { best = c; bestFirst = cur.first[i] }
             }
         } else {
-            bestFirst = y > home
+            bestFirst = if (y > home) 0 else NEVER
         }
-        return Plan(bestFirst, frameAge + alive * DT)
+        return Plan(if (bestFirst == NEVER) null else bestFirst * DT, frameAge + alive * DT)
     }
 
     /** @return a penalty for being at height [y] at time [t], or -1 for a crash. */
@@ -126,12 +132,12 @@ class Planner(private val w: Int, private val h: Int) {
         return 2f * k * k
     }
 
-    private fun put(l: Layer, y: Float, v: Float, c: Float, f: Boolean) {
+    private fun put(l: Layer, y: Float, v: Float, c: Float, f: Int) {
         val i = l.n++
         l.y[i] = y; l.v[i] = v; l.cost[i] = c; l.first[i] = f
     }
 
-    private fun offer(y: Float, v: Float, c: Float, f: Boolean) {
+    private fun offer(y: Float, v: Float, c: Float, f: Int) {
         val yi = (y / yBin).toInt().coerceIn(0, ny - 1)
         val vi = (v / vBin + nv / 3f).toInt().coerceIn(0, nv - 1)
         val o = yi * nv + vi
@@ -145,6 +151,7 @@ class Planner(private val w: Int, private val h: Int) {
     }
 
     companion object {
+        private const val NEVER = Int.MAX_VALUE
         private const val DT = 1f / 40
         private const val HORIZON = 1.5f
         /** Duck half-size at 360 px width. */

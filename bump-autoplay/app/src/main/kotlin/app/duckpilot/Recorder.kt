@@ -16,7 +16,8 @@ import java.util.zip.ZipOutputStream
 
 /**
  * Keeps the last few seconds of a round and writes them to Downloads when the duck crashes, so the
- * crash can be looked at afterwards. Only the best round since pressing play is kept. Nothing leaves the phone unless the user shares the file.
+ * crash can be looked at afterwards. Only the best round since pressing play is kept. Nothing leaves
+ * the phone unless the user shares the file.
  */
 class Recorder(private val context: Context) {
     private class Shot(val t: Double, val jpeg: ByteArray)

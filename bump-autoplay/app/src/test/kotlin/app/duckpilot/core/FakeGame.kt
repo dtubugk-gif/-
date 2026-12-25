@@ -11,7 +11,7 @@ import kotlin.math.min
  */
 class FakeGame(seed: Long, private val change: Change = Change.NONE) {
     /** What gets harder from the 20th baguette on. The real game's later stages are not known. */
-    enum class Change { NONE, FASTER, MOVING, NARROWER, ALL }
+    enum class Change { NONE, FASTER, MOVING, NARROWER, ALL, SUNSET, NIGHT }
 
     private fun has(c: Change) = change == c || change == Change.ALL
     private val late get() = ((score - 20) / 40f).coerceIn(0f, 1f)
@@ -34,15 +34,21 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
     private var vy = 0f
     private val path = ArrayList<Float>()
     private val taps = ArrayList<Double>()
+    /** For checking what is seen without having to play well. */
+    var immortal = false
+    val trueY get() = duckY
+    val truth get() = pipes.map { floatArrayOf(it.x, it.top, it.top + it.gap) }
     var started = false; private set
     var dead = false; private set
     private var deadFor = 0.0
+    /** How much lower the panel's buttons sit, as they might with a new record. */
+    private val shift = rnd.nextInt(3) * 25
     val panel get() = deadFor > 1.0
     var playAgain = false; private set
     var score = 0; private set
     var time = 0.0; private set
 
-    fun tap(at: Double) { taps.add(at + tapLag) }
+    fun tap(at: Double) { taps.add(at + tapLag); taps.sort() }
     fun pressButton() { if (panel) playAgain = true }
 
     fun advance(to: Double) {
@@ -65,16 +71,26 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
         nextIn -= speed * dt
         if (nextIn <= 0) { pipes.add(Pipe(345f, 110f + rnd.nextFloat() * 240, if (has(Change.NARROWER)) 165 - 30 * late else 165f,
             if (has(Change.MOVING)) 45 * late else 0f, rnd.nextFloat() * 6)); nextIn = 299f }
-        if (duckY >= 590) dead = true
+        if (duckY >= 590 && !immortal) dead = true
         for (p in pipes) {
             val side = max(0f, max(p.x - DUCK_X, DUCK_X - p.x - 82))
-            for (into in floatArrayOf(duckY - p.top, p.top + p.gap - duckY)) if (hypot(side, max(0f, into)) < 18) dead = true
+            for (into in floatArrayOf(duckY - p.top, p.top + p.gap - duckY)) if (!immortal && hypot(side, max(0f, into)) < 18) dead = true
             if (!p.passed && p.x + 41 < DUCK_X) { p.passed = true; score++ }
         }
     }
 
     fun render(): Frame {
         val px = BACKDROP.copyOf()
+        // The sky turns orange bit by bit, or dark from one frame to the next.
+        val k = if (change == Change.SUNSET) (score - 15) / 15f else if (change == Change.NIGHT && score >= 20) 1f else 0f
+        if (k > 0) for (i in 0 until 360 * 602) {
+            val m = k.coerceAtMost(1f)
+            for (c in 0..2) {
+                val old = px[i * 4 + c].toInt() and 255
+                val new = if (change == Change.SUNSET) old / 3 + intArrayOf(160, 80, 40)[c] else old / 6 + 10 + 8 * c
+                px[i * 4 + c] = (old + (new - old) * m).toInt().toByte()
+            }
+        }
         for (p in pipes) for (y in 40 until 603) if (y < p.top || y > p.top + p.gap) for (x in 0 until 82) {
             val k = (x * 7 + y * 3 + (x * y) % 13) % 60
             put(px, p.x.toInt() + x, y, 125 + k * 3 / 2, 62 + k * 5 / 4, 18 + k)
@@ -94,7 +110,7 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
             box(px, 20, 340, 142, 638, 10, 40, 210); box(px, 50, 312, 290, 380, 250, 200, 20)
             box(px, 85, 275, 465, 533, 50, 130, 235)
             for (i in 0..1) box(px, 215 + i * 20, 230 + i * 20, 488, 510, 250, 165, 30)
-            box(px, 52, 111, 557, 616, 250, 250, 250); box(px, 119, 308, 557, 616, 250, 250, 250)
+            box(px, 52, 111, 557 + shift, 616 + shift, 250, 250, 250); box(px, 119, 308, 557 + shift, 616 + shift, 250, 250, 250)
         }
         return Frame(w, h, px)
     }

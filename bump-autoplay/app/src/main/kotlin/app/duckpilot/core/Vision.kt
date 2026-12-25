@@ -9,8 +9,8 @@ class Frame(val w: Int, val h: Int, val rgba: ByteArray, val stride: Int = w * 4
 
 /**
  * A pair of baguettes as seen in one frame. [top] is where the upper one ends and [bottom] where the
- * lower one begins. [left] is null once the front edge has reached
- * the duck, and [top] when something may be covering it.
+ * lower one begins. [left] is null once the front edge has reached the duck, and [top] when something
+ * may be covering it.
  */
 class Seen(val left: Float?, val top: Float?, val bottom: Float?)
 
@@ -22,17 +22,15 @@ class Scene(
     val floorY: Float,
     val ceilY: Float,
     val seen: List<Seen>,
-    /** The "Game over" panel with its "Play again" button is up. */
-    val gameOver: Boolean,
-    /** Digits in the panel's "Best" number, when it can be read. */
-    val bestDigits: Int?,
+    /** Height of the "Play again" button's centre while the "Game over" panel is up. */
+    val againY: Float?,
 )
 
 /**
  * Finds the duck, the baguettes and the "Game over" panel.
  *
- * The obstacles always hang from the top or stand on the ground, which the clouds never do. Clouds
- * are also grey, so where one is drawn right next to the end of a baguette the two can be told apart.
+ * The obstacles always hang from the top or stand on the ground, which the clouds never do. What the
+ * scenery looks like is learned while playing, so a sky that changes colour does not matter.
  */
 class Vision(private val w: Int, private val h: Int) {
     private val u = w / WIDTH.toFloat()
@@ -41,6 +39,16 @@ class Vision(private val w: Int, private val h: Int) {
     private val ceil = 56 * v
     private lateinit var f: Frame
 
+    /** The scenery behind the baguettes: red, green, blue per pixel; negative where not seen yet. */
+    private val back = FloatArray(w * h * 3) { -1f }
+
+    private var turn = 0
+    private var duckAt: Float? = null
+    /** Which columns had a baguette in them in the last frame. */
+    private val wasCovered = BooleanArray(w)
+
+    fun reset() { back.fill(-1f); wasCovered.fill(false) }
+
     private fun r(x: Int, y: Int) = f.rgba[y * f.stride + x * 4].toInt() and 255
     private fun g(x: Int, y: Int) = f.rgba[y * f.stride + x * 4 + 1].toInt() and 255
     private fun b(x: Int, y: Int) = f.rgba[y * f.stride + x * 4 + 2].toInt() and 255
@@ -48,16 +56,16 @@ class Vision(private val w: Int, private val h: Int) {
     /** @param near where the duck should be, if that is known; wins over look-alikes further away. */
     fun analyze(frame: Frame, near: Float?): Scene {
         f = frame
-        val over = panel()
-        val duck = if (over) null else duck(near)
+        val again = playAgain()
+        val duck = if (again != null) null else duck(near, 165) ?: near?.let { duck(it, 70) }
         return Scene(
             duck != null, 118 * u, duck ?: (330 * v), floor, ceil,
-            if (over) emptyList() else gates(), over, if (over) bestDigits() else null,
+            if (again != null) emptyList() else { duckAt = duck; gates() }, again,
         )
     }
 
     /** Height of the duck's centre. It never moves sideways, so only its own column is searched. */
-    private fun duck(near: Float?): Float? {
+    private fun duck(near: Float?, bright: Int): Float? {
         val x0 = (101 * u).toInt(); val x1 = (136 * u).toInt()
         val need = 110 * u * v
         var best: Float? = null; var bestScore = 0f
@@ -65,14 +73,14 @@ class Vision(private val w: Int, private val h: Int) {
         val end = (floor + 6 * v).toInt()
         for (y in ceil.toInt()..end + 8) {
             var c = 0
-            if (y <= end) for (x in x0 until x1) if (isDuck(r(x, y), g(x, y), b(x, y))) c++
+            if (y <= end) for (x in x0 until x1) if (isDuck(r(x, y), g(x, y), b(x, y), bright)) c++
             if (c >= 4) { n += c; sum += c.toLong() * y; gap = 0 }
             else if (++gap > 6 && n > 0) {
                 if (n >= need) {
                     // The red hat is not counted, so the yellow part sits a little below the centre.
                     val at = sum.toFloat() / n - 4 * v
                     val score = if (near != null && abs(at - near) < 60 * v) n + 1e6f else n.toFloat()
-                    if (score > bestScore) { bestScore = score; best = at }
+                    if (score > bestScore && (bright > 100 || score > 1e6f)) { bestScore = score; best = at }
                 }
                 n = 0; sum = 0
             }
@@ -81,9 +89,63 @@ class Vision(private val w: Int, private val h: Int) {
     }
 
     /** Pure yellow to orange. Baguette crust is similar but always has more blue in it. */
-    private fun isDuck(r: Int, g: Int, b: Int) = r > 165 && b * 100 < r * 13 && g * 100 > r * 48 && g * 100 < r * 85
+    private fun isDuck(r: Int, g: Int, b: Int, bright: Int) = r > bright && b * 100 < r * 13 && g * 100 > r * 48 && g * 100 < r * 85
 
-    private fun isSky(x: Int, y: Int) = b(x, y) - r(x, y) >= 45
+    private fun isSky(x: Int, y: Int): Boolean {
+        val o = (y * w + x) * 3
+        if (back[o] < 0) return b(x, y) - r(x, y) >= 45
+        return abs(r(x, y) - back[o]) + abs(g(x, y) - back[o + 1]) + abs(b(x, y) - back[o + 2]) < 60 || b(x, y) - r(x, y) >= 75
+    }
+
+    /** Takes column [x] as it is now into the learned scenery, all of it or just a little. */
+    private fun learn(x: Int, share: Float) {
+        // The speed sticker rides along just above the duck and is not scenery either.
+        val sticker = x < STICKER * u
+        val d = duckAt
+        if (sticker && d == null) return
+        for (y in ceil.toInt()..floor.toInt()) {
+            if (sticker && y > d!! - 100 * v && y < d + 25 * v) continue
+            // The score is drawn over the sky; without this it would be learned as part of it.
+            if (y in (132 * v).toInt()..(198 * v).toInt() && x < 236 * u) continue
+            val o = (y * w + x) * 3
+            val k = if (back[o] < 0) 1f else share
+            back[o] += (r(x, y) - back[o]) * k
+            back[o + 1] += (g(x, y) - back[o + 1]) * k
+            back[o + 2] += (b(x, y) - back[o + 2]) * k
+        }
+    }
+
+    /**
+     * The scenery changed all at once. Baguettes barely move between two frames, so they are where they
+     * were; the scenery is read next to them and assumed to carry on behind them.
+     */
+    private fun relearn(a: Int, z: Int) {
+        val from = (ceil + 8 * v).toInt(); val to = (floor - 14 * v).toInt()
+        fun crust(x: Int, y: Int) = r(x, y) - b(x, y) > 60 && r(x, y) > g(x, y) && g(x, y) > b(x, y)
+        fun crusty(x: Int) = (0..12 step 3).count { crust(x, from + it) } >= 4 || (0..12 step 3).count { crust(x, to - it) } >= 4
+        val crusts = (a..z).count { crusty(it) }
+        // In an orange sky everything looks like crust, which then says nothing.
+        val telling = crusts < (z - a) * 0.6f
+        val reach = (8 * u).toInt()
+        val bread = BooleanArray(w) { x ->
+            x in a..z && ((x - 2..x + reach).any { it in a..z && wasCovered[it] } || telling && crusty(x))
+        }
+        val open = (a..z).filter { !bread[it] }
+        if (open.isEmpty()) return
+        back.fill(-1f)
+        for (x in open) learn(x, 1f)
+        // Whatever is still unknown, behind baguettes, the score or the sticker, comes from the same height
+        // at the nearest place where it is known.
+        for (y in ceil.toInt()..floor.toInt()) {
+            val known = open.filter { back[(y * w + it) * 3] >= 0 }
+            if (known.isEmpty()) continue
+            for (x in a..z) if (back[(y * w + x) * 3] < 0) {
+                val o = known.minByOrNull { abs(it - x) }!!
+                for (c in 0..2) back[(y * w + x) * 3 + c] = back[(y * w + o) * 3 + c]
+            }
+        }
+    }
+
     private fun isGrey(x: Int, y: Int) = abs(b(x, y) - r(x, y)) < 22
 
     private fun gates(): List<Seen> {
@@ -92,9 +154,23 @@ class Vision(private val w: Int, private val h: Int) {
         val out = ArrayList<Seen>()
         var start = -1; var miss = 0
         val tops = ArrayList<Float>(); val bottoms = ArrayList<Float>()
+        val ups = IntArray(z + 4); val lows = IntArray(z + 4)
+        var covered = 0
+        for (x in a..z) {
+            ups[x] = run(x, (ceil + 8 * v).toInt(), 1); lows[x] = run(x, (floor - 14 * v).toInt(), -1)
+            if (ups[x] > 0 || lows[x] > 0) covered++
+        }
+        // Baguettes never fill the view, so if everything seems covered the scenery itself changed.
+        if (covered > (z - a) * 0.6f) {
+            relearn(a, z)
+            for (x in a..z) { ups[x] = run(x, (ceil + 8 * v).toInt(), 1); lows[x] = run(x, (floor - 14 * v).toInt(), -1) }
+        }
+        for (x in a..z) wasCovered[x] = ups[x] > 0 || lows[x] > 0
+        // A few columns per frame are plenty, and keep this quick.
+        turn = (turn + 1) % 6
+        for (x in a..z) if (x % 6 == turn && ups[x] == 0 && lows[x] == 0) learn(x, 0.3f)
         for (x in a..z + 3) {
-            val up = if (x <= z) run(x, (ceil + 8 * v).toInt(), 1) else 0
-            val low = if (x <= z) run(x, (floor - 14 * v).toInt(), -1) else 0
+            val up = ups[x]; val low = lows[x]
             if (up > 0 || low > 0) {
                 if (start < 0) start = x
                 miss = 0
@@ -128,45 +204,25 @@ class Vision(private val w: Int, private val h: Int) {
 
     private fun isWhite(x: Int, y: Int) = r(x, y) > 222 && g(x, y) > 222 && b(x, y) > 222
 
-    /** Looks for the wide white "Play again" button with the leaderboard button left of it. */
-    private fun panel(): Boolean {
-        fun white(x0: Int, x1: Int, y0: Int, y1: Int): Boolean {
+    /**
+     * Looks for the wide white "Play again" button with the small leaderboard button left of it, at any
+     * height, since the panel may be taller when there is more to show.
+     */
+    private fun playAgain(): Float? {
+        fun white(x0: Int, x1: Int, y: Int): Boolean {
             var n = 0; var c = 0
-            for (y in (y0 * v).toInt()..(y1 * v).toInt() step 3) for (x in (x0 * u).toInt()..(x1 * u).toInt() step 3) {
-                n++; if (isWhite(x, y)) c++
-            }
+            for (x in (x0 * u).toInt()..(x1 * u).toInt() step 3) { n++; if (isWhite(x, y)) c++ }
             return c * 100 > n * 85
         }
-        return white(130, 160, 565, 608) && white(270, 300, 565, 608) && white(56, 66, 565, 608)
-    }
-
-    /** Counts the separate orange digits after "Best". */
-    private fun bestDigits(): Int? {
-        val x0 = (170 * u).toInt(); val x1 = (264 * u).toInt()
-        val y0 = (484 * v).toInt(); val y1 = (516 * v).toInt()
-        val gw = x1 - x0; val gh = y1 - y0
-        val ink = BooleanArray(gw * gh) {
-            val x = x0 + it % gw; val y = y0 + it / gw
-            r(x, y) > 215 && g(x, y) in 120..215 && b(x, y) < 110
-        }
-        var digits = 0
-        val stack = ArrayDeque<Int>()
-        for (s in ink.indices) {
-            if (!ink[s]) continue
-            var n = 0; var top = gh; var bottom = 0
-            stack.addLast(s); ink[s] = false
-            while (stack.isNotEmpty()) {
-                val p = stack.removeLast(); n++
-                val x = p % gw; val y = p / gw
-                top = min(top, y); bottom = max(bottom, y)
-                for (j in -1..1) for (i in -1..1) {
-                    val q = (y + j) * gw + x + i
-                    if (x + i in 0 until gw && y + j in 0 until gh && ink[q]) { ink[q] = false; stack.addLast(q) }
-                }
+        var rows = 0
+        for (y in (430 * v).toInt()..(730 * v).toInt()) {
+            if (white(130, 160, y) && white(270, 300, y) && white(56, 66, y)) rows++
+            else {
+                if (rows in (40 * v).toInt()..(90 * v).toInt()) return y - rows / 2f
+                rows = 0
             }
-            if (n >= 18 && bottom - top >= 10 * v) digits++
         }
-        return if (digits in 1..5) digits else null
+        return null
     }
 
     companion object {
@@ -175,9 +231,10 @@ class Vision(private val w: Int, private val h: Int) {
         private const val ZONE = 143
         /** Left of this the score and the speed sticker can cover the end of an upper baguette. */
         private const val CLEAN = 234
-        /** Centre of the "Play again" button, as fractions of the screen. */
+        /** How far right the speed sticker reaches, with room to spare. */
+        private const val STICKER = 200
+        /** Centre of the "Play again" button, as a fraction of the screen width. */
         const val AGAIN_X = 0.6f
-        const val AGAIN_Y = 0.754f
         /** Where flaps are sent: plain sky while playing, and an empty strip of the panel afterwards. */
         const val FLAP_X = 0.5f
         const val FLAP_Y = 0.695f

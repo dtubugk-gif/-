@@ -52,7 +52,7 @@ class CaptureService : Service() {
         val h = w * size.height() / size.width() / 2 * 2
         val r = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 3)
         reader = r
-        Engine.begin(this, w, h, size.width(), size.height())
+        Engine.begin(this, Handler(t.looper), w, h, size.width(), size.height())
         r.setOnImageAvailableListener({ it.acquireLatestImage()?.use(Engine::onImage) }, handler)
         display = mp.createVirtualDisplay(
             "duck-pilot", w, h, resources.configuration.densityDpi,

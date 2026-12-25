@@ -41,21 +41,6 @@ class ScreenshotTest {
         assertTrue(s.duckVisible)
         assertEquals(357f, s.duckY, 8f)
         assertTrue("clouds are not obstacles", s.seen.isEmpty())
-        assertFalse(s.gameOver)
-    }
-
-    @Test
-    fun countsDigitsOfBest() {
-        val img = shot()
-        val x0 = (img.width * BestScore.X0).toInt(); val x1 = (img.width * BestScore.X1).toInt()
-        val y0 = (img.height * BestScore.Y0).toInt(); val y1 = (img.height * BestScore.Y1).toInt()
-        val w = x1 - x0; val h = y1 - y0
-        val px = IntArray(w * h) { img.rgb[(y0 + it / w) * img.width + x0 + it % w] }
-        assertEquals(2, BestScore.digits(px, w, h))
-        // The same label with its last digit drawn once more, as "BEST 288".
-        val from = 440 + 146 - x0; val step = 23
-        val wide = px.copyOf()
-        for (y in 0 until h) for (x in 0 until step) wide[y * w + from + step + x] = px[y * w + from + x]
-        assertEquals(3, BestScore.digits(wide, w, h))
+        assertNull(s.againY)
     }
 }

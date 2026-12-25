@@ -1,13 +1,18 @@
 package app.duckpilot.core
 
 import kotlin.math.abs
+import kotlin.math.max
 
 /** Turns frames into taps. Knows nothing about Android, so the whole thing runs in unit tests. */
 class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess(w)) {
-    enum class Phase { NO_DUCK, WAITING, PLAYING, GAME_OVER, STUCK }
+    enum class Phase { NO_DUCK, WAITING, PLAYING, GAME_OVER }
     enum class Tap { NONE, FLAP, PLAY_AGAIN }
 
-    class Step(val tap: Tap, val phase: Phase, val crashed: Boolean, val scene: Scene)
+    /**
+     * @property flapIn when to flap, in seconds, should no newer frame have arrived by then. Capture
+     * stalls for several frames now and then, and the duck cannot wait for it.
+     */
+    class Step(val tap: Tap, val phase: Phase, val crashed: Boolean, val scene: Scene, val flapIn: Float? = null)
 
     private val vision = Vision(w, h)
     private val planner = Planner(w, h)
@@ -24,9 +29,10 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
     private var oddFrames = 0
     private val recent = ArrayDeque<Pair<Double, Float>>()
 
-    /** Called after the user presses play, so an earlier give-up is forgotten. */
+    /** Called when the user presses play. */
     fun reset() {
         tries = 0
+        vision.reset()
         forget()
         enter(Phase.NO_DUCK, 0.0)
     }
@@ -36,44 +42,45 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
     /**
      * @param shot when the frame was on screen, in seconds
      * @param now the current time on the same clock
-     * @param mayStart whether a new round may be started when the game is waiting for a tap
      */
-    fun onFrame(f: Frame, shot: Double, now: Double, mayStart: Boolean): Step {
+    fun onFrame(f: Frame, shot: Double, now: Double): Step {
         val s = vision.analyze(f, if (phase == Phase.PLAYING) physics.y else null)
-        var crashed = false
+        fun idle(crashed: Boolean = false) = Step(Tap.NONE, phase, crashed, s)
 
-        if (s.gameOver) {
-            if (phase != Phase.GAME_OVER && phase != Phase.STUCK) {
+        if (s.againY != null) {
+            var crashed = false
+            if (phase != Phase.GAME_OVER) {
                 crashed = phase == Phase.PLAYING
                 forget()
                 enter(Phase.GAME_OVER, shot)
             }
             // The panel needs a moment to slide in before its button works.
-            if (phase == Phase.GAME_OVER && mayStart && shot - phaseSince > 0.8 && now - lastTap > 1.5) {
-                if (tries >= MAX_TRIES) enter(Phase.STUCK, shot)
-                else { tries++; lastTap = now; return Step(Tap.PLAY_AGAIN, phase, crashed, s) }
-            }
-            return Step(Tap.NONE, phase, crashed, s)
+            if (shot - phaseSince < 0.6 || now - lastTap < pause(1.2)) return idle(crashed)
+            tries++; lastTap = now
+            return Step(Tap.PLAY_AGAIN, phase, crashed, s)
         }
         if (phase == Phase.GAME_OVER) enter(Phase.WAITING, shot)
 
-        if (!s.duckVisible) {
-            if (shot - lastDuck > 0.5 && phase != Phase.NO_DUCK && phase != Phase.STUCK) {
-                crashed = phase == Phase.PLAYING
+        if (s.duckVisible) lastDuck = shot
+        val playing = phase == Phase.PLAYING
+        if (!s.duckVisible && !(playing && shot - lastDuck < 0.35)) {
+            // Long enough for the recording to show what came up instead.
+            if (shot - lastDuck > 2.5 && phase != Phase.NO_DUCK) {
                 forget()
                 enter(Phase.NO_DUCK, shot)
+                return idle(playing)
             }
-            return Step(Tap.NONE, phase, crashed, s)
+            return idle()
         }
-        lastDuck = shot
 
-        val playing = phase == Phase.PLAYING
         course.advance(shot, s.duckX)
         course.observe(shot, s.seen)
-        // A single sighting far from where the duck can be is a mistake; several in a row are not.
-        if (playing && abs(s.duckY - physics.y) > 70 * h / 780f && ++oddFrames < 4) return Step(Tap.NONE, phase, false, s)
-        oddFrames = 0
-        physics.observe(shot, s.duckY, floating = !playing)
+        // One sighting far from where the duck can be is a mistake; several in a row are not.
+        val odd = playing && s.duckVisible && abs(s.duckY - physics.y) > 70 * h / 780f && ++oddFrames < 4
+        if (!odd && s.duckVisible) {
+            oddFrames = 0
+            physics.observe(shot, s.duckY, floating = !playing)
+        } else physics.coast(shot)
 
         when (phase) {
             Phase.NO_DUCK -> { recent.clear(); enter(Phase.WAITING, shot) }
@@ -88,9 +95,7 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
                     if (physics.lastFlapSeen <= phaseSince) physics.restart()
                     course.restartCount()
                     enter(Phase.PLAYING, shot)
-                } else if (tries >= MAX_TRIES) {
-                    if (now - lastTap > START_DELAY) enter(Phase.STUCK, shot)
-                } else if (mayStart && shot - phaseSince > START_DELAY && now - lastTap > START_DELAY) {
+                } else if (shot - phaseSince > 1.4 && now - lastTap > pause(1.4)) {
                     tries++; lastTap = now
                     physics.tapped(now)
                     return Step(Tap.FLAP, phase, false, s)
@@ -98,26 +103,27 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
             }
             else -> {}
         }
-        if (phase != Phase.PLAYING) return Step(Tap.NONE, phase, false, s)
+        if (phase != Phase.PLAYING) return idle()
 
         // Taps that do nothing mean the duck has hit something; the panel comes up shortly.
-        if (physics.ignoredTaps >= 4) return Step(Tap.NONE, phase, false, s)
+        if (physics.ignoredTaps >= 8) return idle()
 
         val p = physics.params
         val age = (now - shot).toFloat().coerceIn(0f, 0.15f) + p.latency
         val pending = physics.pendingTaps.map { (it - shot).toFloat() + p.latency }
         val plan = planner.plan(s, course, physics.y, physics.v, p, age, pending)
         safeFor = plan.safeFor
-        if (!plan.flapNow || now - lastTap < 0.07) return Step(Tap.NONE, phase, false, s)
-        lastTap = now
-        physics.tapped(now)
+        val wait = max(plan.flapIn ?: return idle(), (lastTap + 0.07 - now).toFloat())
+        if (wait > 0.004f) return Step(Tap.NONE, phase, false, s, wait.takeIf { it < 0.2f })
+        flapped(now)
         return Step(Tap.FLAP, phase, false, s)
     }
 
-    private fun enter(p: Phase, at: Double) { phase = p; phaseSince = at }
+    /** Must be called when a flap is sent because of [Step.flapIn]. */
+    fun flapped(at: Double) { lastTap = at; physics.tapped(at) }
 
-    private companion object {
-        const val START_DELAY = 1.4
-        const val MAX_TRIES = 6
-    }
+    /** Never gives up, but after a few taps without effect it slows down. */
+    private fun pause(normal: Double) = if (tries < 6) normal else 5.0
+
+    private fun enter(p: Phase, at: Double) { phase = p; phaseSince = at }
 }

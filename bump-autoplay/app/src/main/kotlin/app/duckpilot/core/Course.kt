@@ -10,6 +10,8 @@ class Gate(var left: Float) {
     internal val ts = ArrayDeque<Double>()
     internal val xs = ArrayDeque<Float>()
     internal var counted = false
+    /** Readings in a row that did not fit the ones before. */
+    internal var odd = 0
     var top = 0f; internal set
     var bottom = 1e4f; internal set
     /** How fast the whole pair moves down, or up if negative. */
@@ -60,6 +62,13 @@ class Course(private val w: Int) {
             }
             if (s.bottom == null) continue
             if (s.top != null && s.bottom - s.top > 60 * u && g.heights.size < 40) g.heights.add(s.bottom - s.top)
+            // Baguettes do not jump; only believe it if it keeps saying so.
+            if (g.ends.size >= 4) {
+                val expected = g.bottom + g.drift * (now - g.endTs.last()).toFloat()
+                if (abs(s.bottom - expected) > 16 * u && ++g.odd < 8) continue
+                if (g.odd >= 8) { g.ends.clear(); g.endTs.clear() }
+            }
+            g.odd = 0
             g.ends.addLast(s.bottom); g.endTs.addLast(now)
             while (now - g.endTs.first() > 0.3) { g.ends.removeFirst(); g.endTs.removeFirst() }
             settle(g)
