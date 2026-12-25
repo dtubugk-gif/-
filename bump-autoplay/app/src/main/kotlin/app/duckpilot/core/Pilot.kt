@@ -89,10 +89,12 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
             Phase.NO_DUCK -> { recent.clear(); enter(Phase.WAITING, shot) }
             Phase.WAITING -> {
                 recent.addLast(shot to s.duckY)
-                while (shot - recent.first().first > 0.08) recent.removeFirst()
-                val moved = abs(recent.last().second - recent.first().second)
+                // Judged by speed, so that it works however few frames per second arrive.
+                while (shot - recent.first().first > 0.4) recent.removeFirst()
+                val from = recent.lastOrNull { shot - it.first > 0.045 }
+                val moved = if (from == null) 0f else abs(s.duckY - from.second)
                 // "Play again" drops straight into a round, so a moving duck counts as started too.
-                val moving = recent.size >= 4 && moved > 0.02f * w && shot - phaseSince > 0.05
+                val moving = from != null && recent.size >= 3 && moved > 0.02f * w && moved > 0.25f * w * (shot - from.first)
                 if (physics.lastFlapSeen > phaseSince || moving) {
                     tries = 0; recent.clear()
                     if (physics.lastFlapSeen <= phaseSince) physics.restart()

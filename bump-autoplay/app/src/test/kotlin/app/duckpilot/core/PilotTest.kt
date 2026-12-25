@@ -64,6 +64,28 @@ class SlowCaptureTest : PilotRuns() {
     @Test fun reachesTargetWithSlowCapture() = check(35.0, FakeGame.Change.NONE, 5, 6)
 }
 
+/** "Play again" drops straight into a round, which has to be noticed at any frame rate. */
+class RestartTest {
+    private fun flapsAfterRestart(fps: Double): Double? {
+        val p = Pilot(360, 780)
+        val game = FakeGame(1)
+        game.tap(0.0)
+        while (game.time < 1.2 && !game.dead) {
+            game.advance(game.time + 1 / fps)
+            if (p.onScene(game.glance(), game.time, game.time + 0.015).let { it.tap == Pilot.Tap.FLAP || it.flapIn != null }) return game.time
+        }
+        return null
+    }
+
+    @Test fun noticesTheRoundInTime() {
+        for (fps in listOf(120.0, 60.0, 35.0, 24.0, 15.0)) {
+            val at = flapsAfterRestart(fps)
+            println("$fps fps: first flap planned after $at s")
+            assertTrue("$fps fps: $at", at != null && at < 0.5)
+        }
+    }
+}
+
 class ScenerySwitchTest : PilotRuns() {
     @Test fun copesWithSunset() = check(60.0, FakeGame.Change.SUNSET, 1, 2)
     @Test fun copesWithNight() = check(60.0, FakeGame.Change.NIGHT, 1, 2)
