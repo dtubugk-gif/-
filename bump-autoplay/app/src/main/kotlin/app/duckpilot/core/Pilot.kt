@@ -43,8 +43,11 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
      * @param shot when the frame was on screen, in seconds
      * @param now the current time on the same clock
      */
-    fun onFrame(f: Frame, shot: Double, now: Double): Step {
-        val s = vision.analyze(f, if (phase == Phase.PLAYING) physics.y else null)
+    fun onFrame(f: Frame, shot: Double, now: Double): Step =
+        onScene(vision.analyze(f, if (phase == Phase.PLAYING) physics.y else null), shot, now)
+
+    /** The same for a frame that has already been looked at. */
+    fun onScene(s: Scene, shot: Double, now: Double): Step {
         fun idle(crashed: Boolean = false) = Step(Tap.NONE, phase, crashed, s)
 
         if (s.againY != null) {
@@ -111,7 +114,7 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
         val p = physics.params
         val age = (now - shot).toFloat().coerceIn(0f, 0.15f) + p.latency
         val pending = physics.pendingTaps.map { (it - shot).toFloat() + p.latency }
-        val plan = planner.plan(s, course, physics.y, physics.v, p, age, pending)
+        val plan = planner.plan(s, course, physics.y, physics.v, p, age, pending, physics.retryDelay)
         safeFor = plan.safeFor
         val wait = max(plan.flapIn ?: return idle(), (lastTap + 0.07 - now).toFloat())
         if (wait > 0.004f) return Step(Tap.NONE, phase, false, s, wait.takeIf { it < 0.2f })
@@ -121,6 +124,9 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
 
     /** Must be called when a flap is sent because of [Step.flapIn]. */
     fun flapped(at: Double) { lastTap = at; physics.tapped(at) }
+
+    /** Must be called when a flap sent at [at] turns out not to have been carried out. */
+    fun cancelled(at: Double) { physics.cancelled(at); if (lastTap == at) lastTap = at - 0.07 }
 
     /** Never gives up, but after a few taps without effect it slows down. */
     private fun pause(normal: Double) = if (tries < 6) normal else 5.0

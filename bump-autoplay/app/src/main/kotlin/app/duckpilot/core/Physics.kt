@@ -13,6 +13,12 @@ data class Params(
     /** Time from sending a tap to seeing its effect in a captured frame. */
     val latency: Float,
 ) {
+    /** Whether these are close enough to what was measured in the real game to start from. */
+    fun plausible(w: Int): Boolean {
+        val g = guess(w)
+        return gravity / g.gravity in 0.75f..1.33f && flap / g.flap in 0.75f..1.33f && latency in 0.005f..0.12f
+    }
+
     companion object {
         /** Measured in the real game on a 1080 px wide phone; refined while playing. */
         fun guess(w: Int) = Params(6.5f * w, 1.62f * w, 0.032f)
@@ -57,12 +63,21 @@ class Physics(private val w: Int, start: Params) {
 
     val pendingTaps: List<Double> get() = pending
 
+    /** How far past the usual delay a tap may be before it counts as lost. */
+    private val patience: Double get() = ls.spread + SLACK
+
+    /** How much later a flap comes if its tap gets lost: noticing, one more frame, and the usual delay. */
+    val retryDelay: Float get() = patience.toFloat() + 0.03f + params.latency
+
     fun restart() {
         t = -1.0; pending.clear(); written = -10.0; ignoredTaps = 0; lastFlapSeen = -1.0
         seg = Segment(-1.0); prev = null
     }
 
     fun tapped(at: Double) { pending.addLast(at) }
+
+    /** The tap sent at [at] was never carried out. */
+    fun cancelled(at: Double) { pending.remove(at) }
 
     /** @param floating the round has not started, so the duck hovers instead of falling */
     fun observe(now: Double, my: Float, floating: Boolean) {
@@ -83,8 +98,9 @@ class Physics(private val w: Int, start: Params) {
 
         // A flap shows up as the duck being clearly higher than free fall allows.
         if (oldest != null && now - oldest > 0.004 && my < predicted - max(2.2f * unit, 0.10f * params.flap * dt)) {
-            if (pending.isNotEmpty()) pending.removeFirst()
-            written = -10.0
+            // Too soon for the repeat, so it was the tap that had been given up on.
+            if (pending.isNotEmpty() && (now - written > 0.25 || now - pending.first() > params.latency * 0.7)) pending.removeFirst()
+            else written = -10.0
             ignoredTaps = 0; flapsSeen++
             finishSegment()
             seg = Segment(oldest)
@@ -103,7 +119,7 @@ class Physics(private val w: Int, start: Params) {
             val r = my - y
             y += k * r; v += kv * r
             pvv -= kv * pyv; pyv *= 1 - k; pyy *= 1 - k
-            while (pending.isNotEmpty() && now - pending.first() > params.latency + 0.05) {
+            while (pending.isNotEmpty() && now - pending.first() > params.latency + patience) {
                 written = pending.removeFirst(); ignoredTaps++
             }
         }
@@ -223,11 +239,14 @@ class Physics(private val w: Int, start: Params) {
         val value: Float get() = (if (xs.size < 3) xs + initial else xs).sorted().let { s ->
             if (s.size % 2 == 1) s[s.size / 2] else (s[s.size / 2 - 1] + s[s.size / 2]) / 2
         }
+        /** How much later than usual the latest of them were. */
+        val spread: Float get() = if (xs.size < 5) 0.02f else xs.sorted()[xs.size - 2] - value
         fun add(x: Float) { xs.addLast(x); if (xs.size > 11) xs.removeFirst() }
     }
 
     private companion object {
         const val NOISE = 1.0f
+        const val SLACK = 0.01
         fun sq(x: Float) = x * x
     }
 }

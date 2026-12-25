@@ -55,12 +55,15 @@ class TapService : AccessibilityService() {
         watch.postDelayed(::checkFront, 250)
     }
 
-    fun tap(x: Float, y: Float): Boolean {
+    /** @param lost called on [on] if Android does not carry the tap out after all */
+    fun tap(x: Float, y: Float, on: Handler, lost: () -> Unit = {}): Boolean {
         if (!bumpInFront) return false
         val path = Path().apply { moveTo(x, y) }
         return dispatchGesture(
             GestureDescription.Builder().addStroke(GestureDescription.StrokeDescription(path, 0, 12)).build(),
-            null, null,
+            object : GestureResultCallback() {
+                override fun onCancelled(gesture: GestureDescription?) = lost()
+            }, on,
         )
     }
 

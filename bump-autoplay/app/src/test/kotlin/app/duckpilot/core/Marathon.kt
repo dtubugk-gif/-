@@ -1,0 +1,47 @@
+package app.duckpilot.core
+
+import java.util.Random
+
+/**
+ * Measures how many gaps the pilot passes per crash, over many games without drawing them:
+ * `change condition seeds gapsPerSeed`. Conditions: smooth, stutter, lost, late, rough (all three).
+ * `-Dloss=40` loses one tap in 40, `-Dwhy=1` prints the last frames before each crash.
+ */
+object Marathon {
+    private fun run(seed: Long, change: FakeGame.Change, how: String, gaps: Int): Pair<Int, Int> {
+        val rnd = Random(seed * 77)
+        val stutter = how == "stutter" || how == "rough"; val lost = how == "lost" || how == "rough"; val late = how == "late" || how == "rough"
+        val p = Pilot(360, 780)
+        var clock = 0.0; var passed = 0; var crashes = 0
+        while (passed < gaps) {
+            val game = FakeGame(seed * 1000 + crashes, change)
+            val note = if (System.getProperty("why") != null) ArrayDeque<String>() else null
+            fun send(at: Double) { val gone = lost && rnd.nextInt(Integer.getInteger("loss", 150)) == 0; note?.addLast(if (gone) "LOST" else "tap"); if (!gone) game.tap(at + if (late) rnd.nextDouble() * 0.02 else 0.0) }
+            p.reset()
+            var planned: Double? = null
+            while (!game.dead && passed + game.score < gaps) {
+                val skip = if (stutter && rnd.nextInt(200) == 0) 4 + rnd.nextInt(3) else if (rnd.nextInt(25) == 0) 2 else 1
+                val next = game.time + skip / 60.0
+                planned?.let { if (it < next + 0.012) { p.flapped(clock + it); send(it) } }
+                game.advance(next)
+                val now = clock + next + 0.012 + rnd.nextDouble() * 0.012
+                if (skip > 3) note?.addLast("STALL$skip")
+                val step = p.onScene(game.glance(), clock + next, now)
+                planned = step.flapIn?.let { now - clock + it }
+                if (step.tap == Pilot.Tap.FLAP) send(now - clock)
+                note?.addLast("%.0f/%.0f%s%s".format(game.trueY - p.physics.y + 2, game.trueY, if (p.safeFor < 1.4f) "!%.2f".format(p.safeFor) else "", if (p.physics.ignoredTaps > 0) "i" else ""))
+                while ((note?.size ?: 0) > 45) note!!.removeFirst()
+            }
+            passed += game.score; clock += game.time + 1
+            if (game.dead) { crashes++; note?.let { n -> println("at ${game.score}: " + n.joinToString(" ") + " | " + game.truth.joinToString { "%.0f %.0f-%.0f".format(it[0], it[1], it[2]) } + " | " + p.course.gates.joinToString { "%.0f %.0f-%.0f d%.0f".format(it.left, it.top, it.bottom, it.drift) }) } }
+        }
+        return passed to crashes
+    }
+
+    @JvmStatic fun main(a: Array<String>) {
+        val t0 = System.nanoTime()
+        val all = (1L..a[2].toLong()).toList().parallelStream().map { run(it, FakeGame.Change.valueOf(a[0]), a[1], a[3].toInt()) }.toList()
+        val gaps = all.sumOf { it.first }; val crashes = all.sumOf { it.second }
+        println("%-9s %-8s %5d gaps %4d crashes = %.0f gaps per crash  (%.0fs)".format(a[0], a[1], gaps, crashes, gaps / maxOf(crashes, 1).toDouble(), (System.nanoTime() - t0) / 1e9))
+    }
+}

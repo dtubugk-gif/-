@@ -79,6 +79,15 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
         }
     }
 
+    /** What [Vision] would make of the current picture, without the slow detour of drawing it. */
+    fun glance(): Scene {
+        fun shake(by: Float) = (rnd.nextFloat() * 2 - 1) * by
+        val seen = pipes.filter { it.x < 328 && it.x + 82 > 146 }.map {
+            Seen(it.x.takeIf { x -> x > 146 }?.plus(shake(1f)), if (it.x > 234) it.top + shake(1.5f) else null, it.top + it.gap + shake(1.5f))
+        }
+        return Scene(true, DUCK_X, duckY + 2 + shake(1f), 603f, 56f, seen, null)
+    }
+
     fun render(): Frame {
         val px = BACKDROP.copyOf()
         // The sky turns orange bit by bit, or dark from one frame to the next.

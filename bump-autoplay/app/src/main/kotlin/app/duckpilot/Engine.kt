@@ -18,7 +18,9 @@ object Engine {
         private set
 
     private lateinit var app: Context
+    /** Holds nothing but the next planned flap, so that it can be cleared. */
     private lateinit var timer: Handler
+    private lateinit var events: Handler
     private var pilot: Pilot? = null
     private var recorder: Recorder? = null
     private var buf = ByteArray(0)
@@ -31,15 +33,16 @@ object Engine {
     /** @param timer runs on the thread that delivers the frames */
     fun begin(context: Context, timer: Handler, w: Int, h: Int, screenW: Int, screenH: Int) {
         app = context.applicationContext
-        this.timer = timer
+        this.timer = timer; events = Handler(timer.looper)
         this.screenW = screenW; this.screenH = screenH
         val saved = app.getSharedPreferences("physics", Context.MODE_PRIVATE)
         val guess = Params.guess(w)
-        pilot = Pilot(w, h, Params(
+        val known = Params(
             saved.getFloat("gravity", guess.gravity),
             saved.getFloat("flap", guess.flap),
             saved.getFloat("latency", guess.latency),
-        ))
+        )
+        pilot = Pilot(w, h, if (known.plausible(w)) known else guess)
         recorder = Recorder(app)
         round = 0
         capturing = true
@@ -66,6 +69,10 @@ object Engine {
         TapService.instance?.refresh()
     }
 
+    private fun flap(taps: TapService, p: Pilot, at: Double) {
+        if (!taps.tap(screenW * Vision.FLAP_X, screenH * Vision.FLAP_Y, events) { p.cancelled(at) }) p.cancelled(at)
+    }
+
     fun onImage(image: Image) {
         val p = pilot ?: return
         val taps = TapService.instance
@@ -83,15 +90,17 @@ object Engine {
         timer.removeCallbacksAndMessages(null)
         val before = p.phase
         val score = p.course.passed
-        val step = p.onFrame(frame, shotNs / 1e9, System.nanoTime() / 1e9)
+        val now = System.nanoTime() / 1e9
+        val step = p.onFrame(frame, shotNs / 1e9, now)
         when (step.tap) {
-            Pilot.Tap.FLAP -> taps.tap(screenW * Vision.FLAP_X, screenH * Vision.FLAP_Y)
-            Pilot.Tap.PLAY_AGAIN -> taps.tap(screenW * Vision.AGAIN_X, screenH * step.scene.againY!! / frame.h)
+            Pilot.Tap.FLAP -> flap(taps, p, now)
+            Pilot.Tap.PLAY_AGAIN -> taps.tap(screenW * Vision.AGAIN_X, screenH * step.scene.againY!! / frame.h, events)
             Pilot.Tap.NONE -> {}
         }
         step.flapIn?.let { wait ->
             timer.postDelayed({
-                if (playing && taps.tap(screenW * Vision.FLAP_X, screenH * Vision.FLAP_Y)) p.flapped(System.nanoTime() / 1e9)
+                val at = System.nanoTime() / 1e9
+                if (playing) { p.flapped(at); flap(taps, p, at) }
             }, (wait * 1000).toLong())
         }
         recorder?.add(frame, shotNs / 1e9, step, p)

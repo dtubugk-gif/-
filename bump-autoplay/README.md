@@ -20,8 +20,9 @@ until you stop it. It never reads the score. Needs Android 11 or later; no root.
   sky looks like is learned while playing, so it may change colour.
 - `core/Course` remembers the gaps as they move left and measures how fast.
 - `core/Physics` learns gravity, flap strength and tap delay from the duck's own movement.
-- `core/Planner` searches the next 1.5 s of possible flaps and picks the safest. The
-  next flap is scheduled ahead, so it is on time even when a frame arrives late.
+- `core/Planner` works backwards from 1.5 s ahead to find the best moment to flap, allowing for the
+  chance that a tap gets lost. The next flap is scheduled ahead, so it is on time even when a frame
+  arrives late.
 - `TapService` (accessibility) sends the tap, and only while Bump is the app in front. It
   presses "Play again" after a crash.
 
@@ -33,6 +34,8 @@ needed to tune the pilot if it keeps hitting something.
 
     gradle assembleDebug
     gradle testDebugUnitTest      # plays simulated games to 100; takes several minutes
+
+`Marathon` (in the test sources) plays without drawing, to compare changes by gaps passed per crash.
 
 The simulator's colours, sizes, speed and physics come from a recording of the real game. How far
 apart in height two gaps can be is a guess, and so is everything that only appears later on: the
