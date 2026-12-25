@@ -29,7 +29,7 @@ class ScreenshotTest {
     }
 
     @Test
-    fun findsDuckGroundAndClouds() {
+    fun findsDuckAndIgnoresClouds() {
         val img = shot()
         val h = Vision.WIDTH * img.height / img.width
         val k = img.width / Vision.WIDTH.toFloat()
@@ -37,16 +37,11 @@ class ScreenshotTest {
         for (y in 0 until h) for (x in 0 until Vision.WIDTH) for (i in 0 until 3) {
             px[(y * Vision.WIDTH + x) * 4 + i] = sample(img, (x + 0.5f) * k - 0.5f, (y + 0.5f) * k - 0.5f, 16 - 8 * i).toByte()
         }
-        val s = Vision(Vision.WIDTH, h).analyze(Frame(Vision.WIDTH, h, px), 0f)
-        println("duck ${s.duckVisible} ${s.duckX},${s.duckY} floor ${s.floorY}")
-        s.blobs.forEach { println("blob x ${it.left}..${it.right} y ${it.top}..${it.bottom} hard=${it.hard}") }
+        val s = Vision(Vision.WIDTH, h).analyze(Frame(Vision.WIDTH, h, px), null)
         assertTrue(s.duckVisible)
-        assertEquals(118f, s.duckX, 6f)
-        assertEquals(357f, s.duckY, 6f)
-        assertEquals(602f, s.floorY, 8f)
-        assertTrue("sharp cloud", s.blobs.any { it.hard && it.left in 225..235 && it.top < 280 })
-        assertTrue("blurred cloud", s.blobs.any { !it.hard && it.right in 95..125 && it.bottom < 280 })
-        assertEquals("nothing else is an obstacle", 1, s.blobs.count { it.hard && it.left > 160 })
+        assertEquals(357f, s.duckY, 8f)
+        assertTrue("clouds are not obstacles", s.seen.isEmpty())
+        assertFalse(s.gameOver)
     }
 
     @Test

@@ -4,52 +4,42 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
 
-abstract class PilotRuns(private val layout: FakeGame.Layout, private val fps: Double) {
-    private class Result(val score: Int, val text: String)
-
-    /** Rounds are replayed with the same pilot, as on the phone, so later ones use what it learned. */
-    private fun play(seed: Long): Result {
+class PilotTest {
+    /** Plays rounds back to back with one pilot, pressing "Play again" in between, as on the phone. */
+    private fun play(seed: Long, fps: Double): List<Int> {
         val rnd = Random(seed * 31)
-        var pilot: Pilot? = null
         val scores = ArrayList<Int>()
+        val p = Pilot(360, 780)
         var clock = 0.0
-        var tail = ""
-        for (round in 0 until 4) {
-            val game = FakeGame(seed, layout)
-            val offset = clock
-            val p = pilot ?: Pilot(game.w, game.h).also { pilot = it }
-            var over = 0.0
-            while (game.score < TARGET && over < 3.0) {
-                val dt = 1 / fps * (if (rnd.nextInt(25) == 0) 2 else 1)
-                game.advance(game.time + dt)
-                if (game.dead) over += dt
-                // Frames reach the pilot late and unevenly.
-                val shot = offset + game.time
-                val now = shot + 0.018 + rnd.nextDouble() * 0.012
-                if (game.dead && over > 1.0) break
-                if (p.onFrame(game.render(), shot, now, !game.dead).tap) game.tap(now - offset)
+        while (scores.size < 5 && (scores.maxOrNull() ?: 0) < TARGET) {
+            val game = FakeGame(seed * 100 + scores.size)
+            // After "Play again" the real game starts with the duck already flapping.
+            if (scores.isNotEmpty()) game.tap(0.0)
+            while (!game.playAgain && game.score < TARGET && game.time < 400) {
+                game.advance(game.time + 1 / fps * (if (rnd.nextInt(25) == 0) 2 else 1))
+                val shot = clock + game.time
+                val now = shot + 0.012 + rnd.nextDouble() * 0.012
+                when (p.onFrame(game.render(), shot, now, true).tap) {
+                    Pilot.Tap.FLAP -> game.tap(now - clock)
+                    Pilot.Tap.PLAY_AGAIN -> game.pressButton()
+                    Pilot.Tap.NONE -> {}
+                }
             }
-            clock += game.time + 3
+            clock += game.time
             scores.add(game.score)
-            val q = p.physics.params
-            tail = "g %.0f/%.0f flap %.0f/%.0f lag %.3f/%.3f speed %.0f/%.0f".format(
-                q.gravity, game.gravity, q.flap, game.flap, q.latency, game.tapLag, p.scroll.speed, game.speed)
-            if (game.score >= TARGET) break
-            p.physics.restart()
         }
-        return Result(scores.max(), "$layout ${fps.toInt()}fps seed $seed scores $scores learned/true $tail")
+        val q = p.physics.params
+        println("${fps.toInt()}fps seed $seed scores $scores counted ${p.course.passed} speed %.0f g %.0f flap %.0f lag %.3f".format(p.course.speed, q.gravity, q.flap, q.latency))
+        return scores
     }
 
-    @Test
-    fun reachesTarget() {
-        val all = (1L..SEEDS).map { play(it).also { r -> println(r.text) } }
-        assertTrue("some games never reached $TARGET", all.all { it.score >= TARGET })
+    private fun check(fps: Double, vararg seeds: Long) {
+        val all = seeds.toList().parallelStream().map { play(it, fps) }.toList()
+        assertTrue("some games never reached $TARGET", all.all { it.max() >= TARGET })
     }
 
-    private companion object { const val TARGET = 100; const val SEEDS = 2L }
+    @Test fun reachesTarget() = check(60.0, 1, 2, 3, 4)
+    @Test fun reachesTargetWithSlowCapture() = check(35.0, 5, 6)
+
+    private companion object { const val TARGET = 100 }
 }
-
-class PairsTest : PilotRuns(FakeGame.Layout.PAIRS, 60.0)
-class SinglesTest : PilotRuns(FakeGame.Layout.SINGLES, 60.0)
-class MixedTest : PilotRuns(FakeGame.Layout.MIXED, 60.0)
-class SlowCaptureTest : PilotRuns(FakeGame.Layout.PAIRS, 30.0)

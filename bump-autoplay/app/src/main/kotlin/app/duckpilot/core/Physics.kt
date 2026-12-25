@@ -14,8 +14,8 @@ data class Params(
     val latency: Float,
 ) {
     companion object {
-        /** Starting guess, proportional to the frame width; replaced by measurements within a few flaps. */
-        fun guess(w: Int) = Params(3.1f * w, 0.95f * w, 0.07f)
+        /** Measured in the real game on a 1080 px wide phone; refined while playing. */
+        fun guess(w: Int) = Params(6.5f * w, 1.62f * w, 0.032f)
     }
 }
 
@@ -206,62 +206,5 @@ class Physics(private val w: Int, start: Params) {
     private companion object {
         const val NOISE = 1.0f
         fun sq(x: Float) = x * x
-    }
-}
-
-/** Measures how fast the clouds move left by following each one's front edge. */
-class Scroll(private val w: Int, start: Float) {
-    private class Track(var x: Float, val top: Int, val hard: Boolean) {
-        val ts = ArrayList<Double>()
-        val xs = ArrayList<Float>()
-    }
-
-    private val tracks = ArrayList<Track>()
-    private var last = -1.0
-
-    var speed = start
-        private set
-
-    fun restart() { tracks.clear(); last = -1.0 }
-
-    /** @return how far the clouds moved since the last call. */
-    fun advance(now: Double): Float {
-        val d = if (last < 0) 0f else (speed * (now - last)).toFloat()
-        last = now
-        for (t in tracks) t.x -= d
-        return d
-    }
-
-    fun observe(now: Double, blobs: List<Blob>, minX: Float) {
-        val used = HashSet<Track>()
-        for (b in blobs) {
-            if (!b.hard || b.left <= minX || b.right - b.left < 6) continue
-            val t = tracks.filter { it !in used && abs(it.x - b.left) < w * 0.045f }
-                .minByOrNull { abs(it.x - b.left) + 0.2f * abs(it.top - b.top) }
-                ?: Track(b.left.toFloat(), b.top, true).also { tracks.add(it) }
-            used.add(t)
-            t.x = b.left.toFloat()
-            t.ts.add(now); t.xs.add(t.x)
-            while (now - t.ts.first() > 0.5) { t.ts.removeAt(0); t.xs.removeAt(0) }
-        }
-        tracks.removeAll { it.ts.isEmpty() || now - it.ts.last() > 0.12 }
-        val found = tracks.mapNotNull { slope(it) }.sorted()
-        if (found.isNotEmpty()) {
-            val m = found[found.size / 2]
-            if (m > 0.05f * w && m < 6f * w) speed += (m - speed) * 0.12f
-        }
-    }
-
-    private fun slope(t: Track): Float? {
-        val n = t.ts.size
-        if (n < 6 || t.ts.last() - t.ts.first() < 0.12) return null
-        val t0 = t.ts.first()
-        var st = 0f; var sx = 0f; var stt = 0f; var stx = 0f
-        for (i in 0 until n) {
-            val d = (t.ts[i] - t0).toFloat()
-            st += d; sx += t.xs[i]; stt += d * d; stx += d * t.xs[i]
-        }
-        val den = n * stt - st * st
-        return if (den <= 0f) null else -(n * stx - st * sx) / den
     }
 }

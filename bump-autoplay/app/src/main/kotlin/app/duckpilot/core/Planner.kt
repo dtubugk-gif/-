@@ -1,6 +1,7 @@
 package app.duckpilot.core
 
 import kotlin.math.abs
+import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 
@@ -35,7 +36,7 @@ class Planner(private val w: Int, private val h: Int) {
      * @param frameAge time from the frame until a tap sent now would take effect
      * @param pending when taps already sent will take effect, measured from the frame
      */
-    fun plan(s: Scene, y0: Float, v0: Float, p: Params, scroll: Float, frameAge: Float, pending: List<Float>): Plan {
+    fun plan(s: Scene, course: Course, y0: Float, v0: Float, p: Params, frameAge: Float, pending: List<Float>): Plan {
         val g = p.gravity
         // Up to the moment a new tap could matter the future is already decided.
         var y = y0; var v = v0; var t = 0f
@@ -51,8 +52,6 @@ class Planner(private val w: Int, private val h: Int) {
 
         cur.n = 0
         put(cur, y, v, 0f, false)
-        val start = ++tick
-        if (start < 0) tick = 1
         var bestFirst = false
         var alive = 0
         val steps = (HORIZON / DT).toInt()
@@ -71,9 +70,9 @@ class Planner(private val w: Int, private val h: Int) {
                     val yy = cur.y[i] + sv * DT + 0.5f * g * DT * DT
                     val vv = sv + g * DT
                     // Checked at the midpoint too, so a fast duck cannot step over a corner.
-                    val mid = cost(s, (cur.y[i] + yy) / 2, at - DT / 2, scroll)
+                    val mid = cost(s, course, (cur.y[i] + yy) / 2, at - DT / 2)
                     if (mid < 0) continue
-                    val c = cost(s, yy, at, scroll)
+                    val c = cost(s, course, yy, at)
                     if (c < 0) continue
                     val total = cur.cost[i] + c + if (flap) 0.05f else 0f
                     offer(yy, vv, total, if (k == 0) flap else cur.first[i])
@@ -83,35 +82,38 @@ class Planner(private val w: Int, private val h: Int) {
             alive = k + 1
             val x = cur; cur = next; next = x
         }
+        // Be level with the gap ahead, or in the middle while the next one is not in sight.
+        val ahead = course.gates.firstOrNull { it.left + course.width > s.duckX + course.speed * (frameAge + alive * DT) }
+        val home = if (ahead != null) (ahead.top + ahead.bottom) / 2 else (s.ceilY + s.floorY) / 2
         if (cur.n > 0 && alive > 0) {
             var best = Float.MAX_VALUE
-            val home = (s.ceilY + s.floorY) / 2
             for (i in 0 until cur.n) {
                 val c = cur.cost[i] + 1.5f * abs(cur.y[i] - home) / (100f * u) + 0.3f * abs(cur.v[i]) / p.flap
                 if (c < best) { best = c; bestFirst = cur.first[i] }
             }
         } else {
-            bestFirst = y > (s.ceilY + s.floorY) / 2
+            bestFirst = y > home
         }
         return Plan(bestFirst, frameAge + alive * DT)
     }
 
     /** @return a penalty for being at height [y] at time [t], or -1 for a crash. */
-    private fun cost(s: Scene, y: Float, t: Float, scroll: Float): Float {
+    private fun cost(s: Scene, course: Course, y: Float, t: Float): Float {
         val r = RADIUS * u
         val floorGap = s.floorY - r - y
         val ceilGap = y - r - s.ceilY
         if (floorGap < 0 || ceilGap < 0) return -1f
-        var c = 0f
-        c += near(floorGap, 26 * u) + near(ceilGap, 26 * u)
-        val x = s.duckX + scroll * t
-        val gx = (x / 2).toInt(); val gy = (y / 2).toInt()
-        // Beyond the right edge nothing is known yet.
-        if (x < w * 0.925f && gx < s.gridW && gy in 0 until s.gridH) {
-            val gap = s.clearance[gy * s.gridW + gx] - r
-            if (gap < 0) return -1f
-            c += near(gap, MARGIN * u)
-            if (s.soft[gy * s.gridW + gx].toInt() != 0) c += 0.25f
+        var c = near(floorGap, MARGIN * u) + near(ceilGap, MARGIN * u)
+        val moved = course.speed * t
+        for (g in course.gates) {
+            val l = g.left - moved
+            val side = max(0f, max(l - s.duckX, s.duckX - l - course.width))
+            if (side > r + MARGIN * u) continue
+            for (into in floatArrayOf(y - g.top, g.bottom - y)) {
+                val gap = (if (into <= 0) side else hypot(side, into)) - r
+                if (gap < 0) return -1f
+                c += near(gap, MARGIN * u)
+            }
         }
         return c
     }
@@ -143,8 +145,8 @@ class Planner(private val w: Int, private val h: Int) {
     companion object {
         private const val DT = 1f / 40
         private const val HORIZON = 1.5f
-        /** Duck half-size at 360 px width, measured from the sprite, less a sliver for its round shape. */
-        private const val RADIUS = 18f
-        private const val MARGIN = 24f
+        /** Duck half-size at 360 px width. */
+        private const val RADIUS = 20f
+        private const val MARGIN = 26f
     }
 }

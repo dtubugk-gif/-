@@ -16,12 +16,12 @@ Android app that plays the "Tap to flap" duck game inside Bump and keeps startin
 ## How it works
 
 - `CaptureService` streams a 360 px wide copy of the screen. It stays on the phone.
-- `core/Vision` finds the duck, the ground and everything that is not blue sky. Blurred clouds are
-  treated as scenery to avoid when convenient, sharp ones as walls.
+- `core/Vision` finds the duck, the baguettes and the "Game over" panel. Clouds are scenery.
+- `core/Course` remembers the gaps as they move left and measures how fast.
 - `core/Physics` learns gravity, flap strength and tap delay from the duck's own movement.
 - `core/Planner` searches the next 1.5 s of possible flaps and picks the safest.
-- `TapService` (accessibility) sends the tap, and only while Bump is the app in front. Between
-  rounds it takes one screenshot to count the digits of BEST.
+- `TapService` (accessibility) sends the tap, and only while Bump is the app in front. It
+  presses "Play again" after a crash and stops when "Best" on the panel has three digits.
 
 After a crash the last few seconds are saved to `Downloads/duck-pilot-last-crash.zip` (frames and a
 log). **Share the last crash recording** in the app sends it wherever you choose; it is what is
@@ -30,7 +30,7 @@ needed to tune the pilot if it keeps hitting something.
 ## Build and test
 
     gradle assembleDebug
-    gradle testDebugUnitTest      # plays a simulated game to 100; takes several minutes
+    gradle testDebugUnitTest      # plays a simulated game to 100; takes about a minute
 
-The real game's rules are not public. The simulator uses colours and sizes measured from a
-screenshot, but its physics, cloud layout and speed-up are guesses.
+The simulator's colours, sizes, speed and physics come from a recording of the real game. How far
+apart in height two gaps can be is a guess, and so is anything that only appears at higher scores.

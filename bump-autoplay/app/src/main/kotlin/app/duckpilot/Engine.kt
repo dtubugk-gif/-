@@ -23,9 +23,10 @@ object Engine {
     private var screenW = 0
     private var screenH = 0
     private var round = 0
+    private var reached = 0
 
     @Volatile private var resetWanted = false
-    /** Null until BEST has been looked at since the last round ended. */
+    /** Whether BEST on the start screen has been looked at since the user pressed play. */
     @Volatile private var bestChecked = false
     @Volatile private var checking = false
 
@@ -85,27 +86,33 @@ object Engine {
         val shotNs = image.timestamp.let { if (abs(System.nanoTime() - it) < 500_000_000L) it else System.nanoTime() }
 
         val before = p.phase
-        val step = p.onFrame(frame, shotNs / 1e9, System.nanoTime() / 1e9, bestChecked)
-        if (step.tap) taps.tap(screenW * 0.5f, screenH * 0.68f)
+        val step = p.onFrame(frame, shotNs / 1e9, System.nanoTime() / 1e9, bestChecked || p.phase == Pilot.Phase.GAME_OVER)
+        when (step.tap) {
+            Pilot.Tap.FLAP -> taps.tap(screenW * Vision.FLAP_X, screenH * Vision.FLAP_Y)
+            Pilot.Tap.PLAY_AGAIN -> taps.tap(screenW * Vision.AGAIN_X, screenH * Vision.AGAIN_Y)
+            Pilot.Tap.NONE -> {}
+        }
         recorder?.add(frame, shotNs / 1e9, step, p)
 
         if (step.phase == Pilot.Phase.PLAYING && before != Pilot.Phase.PLAYING) round++
+        if (step.phase == Pilot.Phase.GAME_OVER && (step.scene.bestDigits ?: 0) >= 3) reached++ else reached = 0
         if (step.crashed) {
-            bestChecked = false
             recorder?.save()
             val q = p.physics.params
             app.getSharedPreferences("physics", Context.MODE_PRIVATE).edit()
                 .putFloat("gravity", q.gravity).putFloat("flap", q.flap).putFloat("latency", q.latency).apply()
         }
         when (step.phase) {
-            Pilot.Phase.PLAYING -> say("Playing · round $round")
+            Pilot.Phase.PLAYING -> say("Round $round · ${p.course.passed}")
+            // Several frames must agree, so a half-drawn panel cannot end the session.
+            Pilot.Phase.GAME_OVER -> if (reached >= 5) finish("Done: BEST is 100 or more") else say("Next round…")
             Pilot.Phase.NO_DUCK -> say("Looking for the duck…")
             Pilot.Phase.WAITING -> { say("Next round…"); checkBest(taps) }
             Pilot.Phase.STUCK -> finish("Can't start a round. Tap to retry")
         }
     }
 
-    /** Between rounds: stop if BEST has three digits, otherwise allow the next round. */
+    /** Before the first round: stop if BEST already has three digits. Later the panel tells. */
     private fun checkBest(taps: TapService) {
         if (bestChecked || checking) return
         checking = true

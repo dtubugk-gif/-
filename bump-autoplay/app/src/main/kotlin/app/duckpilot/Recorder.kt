@@ -29,10 +29,10 @@ class Recorder(private val context: Context) {
 
     fun add(f: Frame, t: Double, s: Pilot.Step, p: Pilot) {
         val q = p.physics
-        val row = "%.4f,%s,%.1f,%.1f,%.0f,%b,%.0f,%.0f,%.3f,%.0f,%.2f,%s".format(
-            java.util.Locale.US, t, s.phase, s.scene.duckY, q.y, q.v, s.tap, q.params.gravity, q.params.flap,
-            q.params.latency, p.scroll.speed, p.safeFor,
-            s.scene.blobs.joinToString(" ") { "${it.left}:${it.top}:${it.right}:${it.bottom}:${if (it.hard) "h" else "s"}" })
+        val row = "%.4f,%s,%.1f,%.1f,%.0f,%b,%.0f,%.0f,%.3f,%.0f,%.2f,%d,%s".format(
+            java.util.Locale.US, t, s.phase, s.scene.duckY, q.y, q.v, s.tap != Pilot.Tap.NONE, q.params.gravity, q.params.flap,
+            q.params.latency, p.course.speed, p.safeFor, p.course.passed,
+            p.course.gates.joinToString(" ") { "%.0f:%.0f:%.0f".format(java.util.Locale.US, it.left, it.top, it.bottom) })
         var copy: ByteArray? = null
         if (t - lastShot > 0.08 && !busy) { lastShot = t; busy = true; copy = f.rgba.copyOf(f.stride * f.h) }
         val w = f.stride / 4; val h = f.h
@@ -63,7 +63,7 @@ class Recorder(private val context: Context) {
             })!!
             ZipOutputStream(db.openOutputStream(uri)!!).use { zip ->
                 zip.putNextEntry(ZipEntry("log.csv"))
-                zip.write("t,phase,seenY,y,v,tap,gravity,flap,latency,scroll,safeFor,blobs\n".toByteArray())
+                zip.write("t,phase,seenY,y,v,tap,gravity,flap,latency,scroll,safeFor,score,gates\n".toByteArray())
                 zip.write(rows.joinToString("\n").toByteArray())
                 zip.closeEntry()
                 for (s in shots) {
