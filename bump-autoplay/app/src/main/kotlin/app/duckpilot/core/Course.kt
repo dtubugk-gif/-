@@ -6,13 +6,14 @@ import kotlin.math.min
 /** A gap between two baguettes that the duck has to go through. */
 class Gate(var left: Float) {
     internal val ends = ArrayDeque<Float>()
-    internal val heights = ArrayList<Float>()
     internal val endTs = ArrayDeque<Double>()
     internal val ts = ArrayDeque<Double>()
     internal val xs = ArrayDeque<Float>()
     internal var counted = false
     /** Readings in a row that did not fit the ones before. */
     internal var odd = 0
+    /** Whether both ends have been seen where they make sense together. */
+    internal var sure = false
     var top = 0f; internal set
     var bottom = 1e4f; internal set
     /** How fast the whole pair moves down, or up if negative. */
@@ -48,7 +49,10 @@ class Course(private val w: Int) {
     var passed = 0; private set
     private var last = -1.0
     /** Height of the latest gap; the starting value is the real game's. */
-    private var height = 165 * u
+    private var height = 156 * u
+    private val heights = ArrayDeque<Float>()
+    /** Whether something is seen where it cannot be; worth keeping the picture for later. */
+    var puzzled = false; private set
 
     fun restart() { gates.clear(); last = -1.0; passed = 0 }
     fun restartCount() { passed = 0 }
@@ -61,6 +65,7 @@ class Course(private val w: Int) {
     }
 
     fun observe(now: Double, seen: List<Seen>) {
+        puzzled = false
         for (s in seen) {
             // An edge this close to the duck may just be the rest of a pair that is passing it.
             val x = s.left?.takeIf { it > 155 * u }
@@ -70,24 +75,49 @@ class Course(private val w: Int) {
                     // New ones only ever come in from the right.
                     ?: if (x > 230 * u) Gate(x).also { gates.add(it) } else continue
             if (x != null) {
-                g.left += (x - g.left) * 0.4f
+                // While the phone stutters everything lags a little, and an edge may be misread.
+                g.left += (x - g.left).coerceIn(-12 * u, 12 * u) * 0.4f
                 g.ts.addLast(now); g.xs.addLast(x)
                 while (now - g.ts.first() > 0.6) { g.ts.removeFirst(); g.xs.removeFirst() }
                 slope(g)?.let { if (it > 60 * u && it < 900 * u) speed += (it - speed) * 0.08f }
             }
-            if (s.bottom == null) continue
-            if (s.top != null && s.bottom - s.top > 60 * u && g.heights.size < 40) g.heights.add(s.bottom - s.top)
-            // Baguettes do not jump; only believe it if it keeps saying so.
-            if (g.ends.size >= 4) {
-                val expected = g.bottom + g.drift * (now - g.endTs.last()).toFloat()
-                if (abs(s.bottom - expected) > 16 * u && ++g.odd < 8) continue
-                if (g.odd >= 8) { g.ends.clear(); g.endTs.clear() }
-            }
-            g.odd = 0
-            g.ends.addLast(s.bottom); g.endTs.addLast(now)
+            val end = believe(g, s, now) ?: continue
+            g.ends.addLast(end); g.endTs.addLast(now)
             while (now - g.endTs.first() > WINDOW) { g.ends.removeFirst(); g.endTs.removeFirst() }
             settle(g)
         }
+    }
+
+    /**
+     * Where the lower baguette of [g] begins according to [s], or null if that makes no sense. All gaps
+     * are about equally high, which tells when one of the ends was misread, and which one it was.
+     */
+    private fun believe(g: Gate, s: Seen, now: Double): Float? {
+        val bottom = s.bottom ?: return null
+        val top = s.top
+        val high = if (top != null) bottom - top else height
+        val fits = top != null && abs(high - height) < 14 * u
+        if (fits) { heights.addLast(high); if (heights.size > 60) heights.removeFirst(); height = heights.sorted()[heights.size / 2] }
+        else if (top != null) puzzled = true
+        if (g.ends.size >= 4) {
+            val expected = g.bottom + g.drift * (now - g.endTs.last()).toFloat()
+            // Baguettes do not jump; only believe it if it keeps saying so.
+            val near = listOfNotNull(bottom, top?.plus(height)).minByOrNull { abs(it - expected) }!!
+            if (abs(near - expected) <= 16 * u) { g.odd = 0; if (fits) g.sure = true; return if (fits) (bottom + top!! + height) / 2 else near }
+            if (top != null && !fits && (g.sure || high !in 0.6f * height..1.35f * height)) return null
+            if (++g.odd < if (fits && !g.sure) 3 else 8) return null
+            g.ends.clear(); g.endTs.clear(); g.odd = 0; g.sure = fits
+            if (!fits && top != null) { heights.clear(); heights.addLast(high); height = high }
+            return bottom
+        }
+        if (fits) { g.sure = true; return (bottom + top!! + height) / 2 }
+        if (top == null || high in 0.6f * height..1.35f * height && ++g.odd >= 8) return bottom
+        // Baguettes are misread as too short, never too long, so the gap is somewhere in between.
+        if (g.ends.isEmpty()) {
+            g.bottom = if (bottom > 555 * u) top + height else if (top < 75 * u) bottom else (top + bottom + height) / 2
+            g.top = g.bottom - height
+        }
+        return null
     }
 
     /** Works out where the ends are now and whether they are sliding. */
@@ -106,7 +136,6 @@ class Course(private val w: Int) {
         }
         val now = g.endTs.last()
         g.bottom = median(g.ends.indices.map { g.ends[it] + g.drift * (now - g.endTs[it]).toFloat() })
-        if (g.heights.isNotEmpty()) height = median(g.heights)
         g.top = g.bottom - height
     }
 
@@ -126,7 +155,6 @@ class Course(private val w: Int) {
         val a = (t[0] * (t[2] * y[2] - t[3] * y[1]) - t[1] * (t[1] * y[2] - y[1] * t[2]) + y[0] * (t[1] * t[3] - t[2] * t[2])) / det
         g.bottom = at.toFloat(); g.drift = v.toFloat()
         g.bend = (2 * a).toFloat().coerceIn(-300 * u, 300 * u)
-        if (g.heights.isNotEmpty()) height = g.heights.sorted()[g.heights.size / 2]
         g.top = g.bottom - height
         return true
     }

@@ -47,6 +47,10 @@ class Physics(private val w: Int, start: Params) {
     private var t = -1.0
     private var base = 0f
     private val pending = ArrayDeque<Double>()
+    /** Time the game seems to have stood still so far; taps are not carried out meanwhile. */
+    private var stood = 0.0
+    /** [stood] when the first pending tap became the first. */
+    private var stoodBefore = 0.0
     /** When the last tap that seemed to do nothing was sent. */
     private var written = -10.0
 
@@ -56,6 +60,10 @@ class Physics(private val w: Int, start: Params) {
     }
 
     private var seg = Segment(-1.0)
+
+    /** How things stood just before a flap was noticed, in case the next frame shows there was none. */
+    private class Doubt(val at: Double, val y: Float, val v: Float, val seg: Segment, val pending: List<Double>, val written: Double, val stoodBefore: Double, val seen: Double)
+    private var doubt: Doubt? = null
     private var prev: Fit? = null
     private val gs = Median(start.gravity)
     private val js = Median(start.flap)
@@ -71,10 +79,10 @@ class Physics(private val w: Int, start: Params) {
 
     fun restart() {
         t = -1.0; pending.clear(); written = -10.0; ignoredTaps = 0; lastFlapSeen = -1.0
-        seg = Segment(-1.0); prev = null
+        seg = Segment(-1.0); prev = null; doubt = null
     }
 
-    fun tapped(at: Double) { pending.addLast(at) }
+    fun tapped(at: Double) { if (pending.isEmpty()) stoodBefore = stood; pending.addLast(at) }
 
     /** The tap sent at [at] was never carried out. */
     fun cancelled(at: Double) { pending.remove(at) }
@@ -83,7 +91,7 @@ class Physics(private val w: Int, start: Params) {
     fun observe(now: Double, my: Float, floating: Boolean) {
         if (floating) { hover(now, my); return }
         if (t < 0 || now - t > 0.25) {
-            y = my; v = 0f; pyy = 4f; pyv = 0f; pvv = sq(params.flap); t = now
+            y = my; v = 0f; pyy = 4f; pyv = 0f; pvv = sq(params.flap); t = now; doubt = null
             seg = Segment(-1.0); prev = null
             seg.ts.add(now); seg.ys.add(my)
             return
@@ -91,18 +99,35 @@ class Physics(private val w: Int, start: Params) {
         val dt = (now - t).toFloat()
         if (dt <= 0f) return
         val g = params.gravity
+        stood += (dt - FRAME).coerceAtLeast(0f)
+        doubt?.let { d ->
+            // A late picture of a falling duck looks like a flap. One frame on the two are far apart.
+            val s = (now - d.at).toFloat()
+            val fall = d.y + d.v * s + 0.5f * g * s * s
+            val risen = y + v * dt + 0.5f * g * dt * dt
+            if (abs(my - fall) < abs(my - risen)) {
+                y = d.y; v = d.v; t = d.at; seg = d.seg; written = d.written; stoodBefore = d.stoodBefore; lastFlapSeen = d.seen
+                val since = pending.toList(); pending.clear(); pending.addAll((d.pending + since).distinct())
+                flapsSeen--; pyy = 30f; pyv = 0f; pvv = sq(params.flap * 0.15f)
+                doubt = null
+                observe(now, my, false)
+                return
+            }
+            finishSegment(d.seg)
+            doubt = null
+        }
         val predicted = y + v * dt + 0.5f * g * dt * dt
         // A tap written off as lost may still have been carried out, just late.
         val oldest = pending.firstOrNull() ?: written.takeIf { now - it < 0.25 }
         val unit = w / 360f
 
         // A flap shows up as the duck being clearly higher than free fall allows.
-        if (oldest != null && now - oldest > 0.004 && my < predicted - max(2.2f * unit, 0.10f * params.flap * dt)) {
+        if (oldest != null && now - oldest > 0.004 && my < predicted - max(2.2f * unit, 0.10f * params.flap * dt) - abs(v) * JITTER) {
+            doubt = Doubt(now, predicted, v + g * dt, seg, pending.toList(), written, stoodBefore, lastFlapSeen)
             // Too soon for the repeat, so it was the tap that had been given up on.
-            if (pending.isNotEmpty() && (now - written > 0.25 || now - pending.first() > params.latency * 0.7)) pending.removeFirst()
+            if (pending.isNotEmpty() && (now - written > 0.25 || now - pending.first() > params.latency * 0.7)) next()
             else written = -10.0
             ignoredTaps = 0; flapsSeen++
-            finishSegment()
             seg = Segment(oldest)
             // The flap happened somewhere since the last frame; solve for when from how high it got.
             var since = ((predicted - my) / max(1f, v + g * dt + params.flap)).coerceIn(0f, dt)
@@ -115,17 +140,21 @@ class Physics(private val w: Int, start: Params) {
             pyy += dt * (2 * pyv + dt * pvv) + 0.3f
             pyv += dt * pvv
             pvv += sq(params.flap * 0.6f) * dt
-            val k = pyy / (pyy + NOISE); val kv = pyv / (pyy + NOISE)
+            // The faster the duck, the more it matters that pictures are not all equally old.
+            val noise = NOISE + sq(v * if (dt > FRAME * 1.2f) 0.006f else 0.002f)
+            val k = pyy / (pyy + noise); val kv = pyv / (pyy + noise)
             val r = my - y
             y += k * r; v += kv * r
             pvv -= kv * pyv; pyv *= 1 - k; pyy *= 1 - k
-            while (pending.isNotEmpty() && now - pending.first() > params.latency + patience) {
-                written = pending.removeFirst(); ignoredTaps++
+            while (pending.isNotEmpty() && now - pending.first() - (stood - stoodBefore) > params.latency + patience) {
+                written = next(); ignoredTaps++
             }
         }
         seg.ts.add(now); seg.ys.add(my)
         t = now
     }
+
+    private fun next(): Double { stoodBefore = stood; return pending.removeFirst() }
 
     /** Moves the estimate along for a frame in which the duck could not be found. */
     fun coast(now: Double) {
@@ -140,6 +169,7 @@ class Physics(private val w: Int, start: Params) {
         }
         y += v * dt + 0.5f * params.gravity * dt * dt; v += params.gravity * dt
         t = now
+        doubt = null
         // The next sighting should count for much more than this guess.
         pyy = 60f; pyv = 0f; pvv = sq(params.flap * 0.3f)
         seg = Segment(-1.0); prev = null
@@ -164,8 +194,7 @@ class Physics(private val w: Int, start: Params) {
         fun v(at: Double): Float = 2 * a * (at - t0).toFloat() + b
     }
 
-    private fun finishSegment() {
-        val s = seg
+    private fun finishSegment(s: Segment) {
         if (s.tap < 0 || s.ts.size < 6) { prev = null; return }
         val span = (s.ts.last() - s.ts.first()).toFloat()
         var g = params.gravity
@@ -247,6 +276,10 @@ class Physics(private val w: Int, start: Params) {
     private companion object {
         const val NOISE = 1.0f
         const val SLACK = 0.01
+        /** Longer than this between two pictures means that the phone is stuttering. */
+        const val FRAME = 0.026f
+        /** How much the age of pictures varies, in seconds. */
+        const val JITTER = 0.002f
         fun sq(x: Float) = x * x
     }
 }

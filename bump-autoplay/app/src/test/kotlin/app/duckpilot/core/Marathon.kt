@@ -1,10 +1,13 @@
 package app.duckpilot.core
 
 import java.util.Random
+import kotlin.math.abs
 
 /**
  * Measures how many gaps the pilot passes per crash, over many games without drawing them:
- * `change condition seeds gapsPerSeed`. Conditions: smooth, stutter, lost, late, rough (all three).
+ * `change condition seeds gapsPerSeed`. Conditions: smooth, stutter, lost, late, rough (all three),
+ * janky (as recorded on a real phone: bursts in which the game and the pictures of it both lag, and
+ * baguettes misread on the way in), misread (only the latter).
  * `-Dloss=40` loses one tap in 40, `-Dwhy=1` prints the last frames before each crash.
  */
 object Marathon {
@@ -14,16 +17,22 @@ object Marathon {
         val p = Pilot(360, 780)
         var clock = 0.0; var passed = 0; var crashes = 0
         while (passed < gaps) {
-            val game = FakeGame(seed * 1000 + crashes, change)
+            val game = FakeGame(seed * 1000 + crashes, change).also { it.misread = how == "janky" || how == "misread" }
             val note = if (System.getProperty("why") != null) ArrayDeque<String>() else null
             fun send(at: Double) { val gone = lost && rnd.nextInt(Integer.getInteger("loss", 150)) == 0; note?.addLast(if (gone) "LOST" else "tap"); if (!gone) game.tap(at + if (late) rnd.nextDouble() * 0.02 else 0.0) }
             p.reset()
             var planned: Double? = null
+            val janky = how == "janky"; var burst = 0
             while (!game.dead && passed + game.score < gaps) {
-                val skip = if (stutter && rnd.nextInt(200) == 0) 4 + rnd.nextInt(3) else if (rnd.nextInt(25) == 0) 2 else 1
+                if (janky && burst == 0 && rnd.nextInt(400) == 0) burst = 3 + rnd.nextInt(6)
+                val skip = if (burst > 0) { burst--; 1 + rnd.nextInt(3) + if (rnd.nextInt(5) == 0) 3 else 0 } else if (stutter && rnd.nextInt(200) == 0) 4 + rnd.nextInt(3) else if (rnd.nextInt(25) == 0) 2 else 1
                 val next = game.time + skip / 60.0
                 planned?.let { if (it < next + 0.012) { p.flapped(clock + it); send(it) } }
-                game.advance(next)
+                if (burst > 0) {
+                    // Somewhere on the way the game stops for part of the time.
+                    val still = (next - game.time) * rnd.nextDouble() * 0.7
+                    game.advance(next - still); game.stall(still)
+                } else game.advance(if (janky) next - abs(rnd.nextGaussian()) * 0.002 else next)
                 val now = clock + next + 0.012 + rnd.nextDouble() * 0.012
                 if (skip > 3) note?.addLast("STALL$skip")
                 val step = p.onScene(game.glance(), clock + next, now)

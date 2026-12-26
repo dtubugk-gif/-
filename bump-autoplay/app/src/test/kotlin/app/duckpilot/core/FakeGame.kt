@@ -21,13 +21,15 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
     private fun near(x: Float, by: Float) = x * (1 + (rnd.nextFloat() * 2 - 1) * by)
     val gravity = near(2350f, 0.1f)
     val flap = near(585f, 0.07f)
-    private val baseSpeed = near(180f, 0.15f)
-    val speed get() = baseSpeed * (if (has(Change.FASTER)) 1 + 0.8f * late else 1f)
+    private val baseSpeed = near(180f, 0.08f)
+    val speed get() = baseSpeed * (1 + 0.17f * (score / 35f).coerceAtMost(1f)) * (if (has(Change.FASTER)) 1 + 0.8f * late else 1f)
     val tapLag = 0.012 + rnd.nextDouble() * 0.03
 
     private class Pipe(var x: Float, val base: Float, val gap: Float, val swing: Float, val phase: Float) {
         var top = base
-        var passed = false }
+        var passed = false
+        /** Until it gets this far one of its ends is misread, for one in three. */
+        var clearAt = 999f; var wrongTop = false; var wrong = 0f }
     private val pipes = ArrayList<Pipe>()
     private var nextIn = 60f
     private var duckY = 340f
@@ -36,6 +38,8 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
     private val taps = ArrayList<Double>()
     /** For checking what is seen without having to play well. */
     var immortal = false
+    /** Whether [glance] now and then takes a baguette for shorter than it is. */
+    var misread = false
     val trueY get() = duckY
     val truth get() = pipes.map { floatArrayOf(it.x, it.top, it.top + it.gap) }
     var started = false; private set
@@ -50,6 +54,9 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
 
     fun tap(at: Double) { taps.add(at + tapLag); taps.sort() }
     fun pressButton() { if (panel) playAgain = true }
+
+    /** While the phone stutters the game stands still too, and taps wait for it to go on. */
+    fun stall(seconds: Double) { time += seconds; taps.indices.forEach { if (taps[it] < time) taps[it] = time } }
 
     fun advance(to: Double) {
         while (time < to) {
@@ -69,8 +76,8 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
         for (p in pipes) { p.x -= speed * dt; p.top = p.base + p.swing * kotlin.math.sin(2.2 * time + p.phase).toFloat() }
         pipes.removeAll { it.x < -90 }
         nextIn -= speed * dt
-        if (nextIn <= 0) { pipes.add(Pipe(345f, 110f + rnd.nextFloat() * 240, if (has(Change.NARROWER)) 165 - 30 * late else 165f,
-            if (has(Change.MOVING)) 45 * late else 0f, rnd.nextFloat() * 6)); nextIn = 299f }
+        if (nextIn <= 0) { pipes.add(Pipe(345f, 120f + rnd.nextFloat() * 285, if (has(Change.NARROWER)) 156 - 25 * late else 156f,
+            if (has(Change.MOVING)) 45 * late else 0f, rnd.nextFloat() * 6).also { if (rnd.nextInt(3) == 0) { it.clearAt = 320 - rnd.nextFloat() * 100; it.wrongTop = rnd.nextBoolean(); it.wrong = 30 + rnd.nextFloat() * 200 } }); nextIn = 299f }
         if (duckY >= 590 && !immortal) dead = true
         for (p in pipes) {
             val side = max(0f, max(p.x - DUCK_X, DUCK_X - p.x - 82))
@@ -83,7 +90,10 @@ class FakeGame(seed: Long, private val change: Change = Change.NONE) {
     fun glance(): Scene {
         fun shake(by: Float) = (rnd.nextFloat() * 2 - 1) * by
         val seen = pipes.filter { it.x < 328 && it.x + 82 > 146 }.map {
-            Seen(it.x.takeIf { x -> x > 146 }?.plus(shake(1f)), if (it.x > 234) it.top + shake(1.5f) else null, it.top + it.gap + shake(1.5f))
+            val off = if (misread && it.x > it.clearAt) it.wrong else 0f
+            Seen(it.x.takeIf { x -> x > 146 }?.plus(shake(1f)),
+                if (it.x > 234) max(56f, it.top + shake(1.5f) - if (it.wrongTop) off else 0f) else null,
+                min(603f, it.top + it.gap + shake(1.5f) + if (it.wrongTop) 0f else off))
         }
         return Scene(true, DUCK_X, duckY + 2 + shake(1f), 603f, 56f, seen, null)
     }

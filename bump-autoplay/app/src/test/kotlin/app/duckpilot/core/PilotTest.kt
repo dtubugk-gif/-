@@ -1,5 +1,6 @@
 package app.duckpilot.core
 
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.Random
@@ -62,6 +63,26 @@ class AllChangesTest : PilotRuns() {
 
 class SlowCaptureTest : PilotRuns() {
     @Test fun reachesTargetWithSlowCapture() = check(35.0, FakeGame.Change.NONE, 5, 6)
+}
+
+/** Measured on a real phone: a late picture looked like a flap, and the second tap that followed ended the round. */
+class LatePictureTest {
+    private val seen = doubleArrayOf(
+        0.7022, 252.7, 0.7194, 250.3, 0.7354, 248.5, 0.7606, 246.6, 0.7772, 246.7,
+        0.8023, 247.8, 0.8292, 250.6, 0.8533, 254.1, 0.8860, 261.5, 0.9109, 269.1,
+        0.9443, 280.8, 0.9701, 291.9, 0.9957, 304.0, 1.0204, 317.7, 1.0450, 332.8,
+        1.0695, 349.9, 1.1206, 388.4, 1.1445, 410.1, 1.1694, 433.2, 1.2028, 457.6,
+        1.2541, 484.7, 1.2946, 460.8)
+
+    @Test fun waitsForTheTapInsteadOfRepeatingIt() {
+        val p = Physics(360, Params(2359f, 580f, 0.044f))
+        for (i in seen.indices step 2) {
+            p.observe(seen[i], seen[i + 1].toFloat(), false)
+            if (seen[i] == 1.1694) p.tapped(1.1694)
+            if (seen[i] == 1.2541) { assertEquals(1, p.flapsSeen); assertTrue("${p.v}", p.v < -400) }
+        }
+        assertEquals(1, p.flapsSeen); assertEquals(0, p.ignoredTaps)
+    }
 }
 
 /** "Play again" drops straight into a round, which has to be noticed at any frame rate. */
