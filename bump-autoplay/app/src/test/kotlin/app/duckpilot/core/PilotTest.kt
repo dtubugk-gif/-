@@ -85,6 +85,30 @@ class LatePictureTest {
     }
 }
 
+/** Seen on a real phone: a pickle whose round end seemed to sink while it passed, until the duck flew into it. */
+class RoundEndTest {
+    private val seen = "0.217 295 220 374;0.234 290 221 374;0.242 289 221 373;0.259 283 221 374;0.276 279 219 374;0.284 277 218 374;0." +
+        "301 272 214 374;0.317 269 216 374;0.326 267 217 374;0.342 263 215 374;0.359 259 215 373;0.367 258 214 373;0.38" +
+        "4 252 215 374;0.401 248 216 374;0.417 244 218 373;0.434 240 219 374;0.451 236 219 374;0.467 232 219 374;0.484 " +
+        "228 218 373;0.501 225 218 373;0.509 223 218 374;0.526 219 218 373;0.543 215 218 373;0.559 211 219 373;0.576 20" +
+        "8 218 374;0.593 204 219 373;0.609 200 218 374;0.626 196 218 374;0.643 192 217 374;0.651 190 216 374;0.668 186 " +
+        "214 374;0.684 182 213 374;0.704 178 210 374;0.718 174 206 374;0.726 172 205 374;0.743 168 200 374;0.761 164 19" +
+        "3 374;0.776 160 180 374;0.793 156 - 373;0.810 152 - 373;0.827 148 - 374;0.843 - - 374;0.851 - - 374;0.868 - - " +
+        "373;0.885 - - 373;0.893 - - 373;0.910 - - 373;0.927 - - 373;0.935 - - 373;0.951 - - 373;0.960 - - 373;0.976 - " +
+        "- 373;0.993 - - 373;1.002 - - 373;1.018 - - 374;1.027 - - 374;1.043 - - 380;1.051 - - 382;1.060 - - 382;1.068 " +
+        "- - 388;1.077 - - 385;1.093 - - 386;1.101 - - 386;1.110 - - 386;1.118 - - 390;1.127 - - 392;1.135 - - 397;1.14" +
+        "3 - - 403;1.152 - - 419"
+
+    @Test fun staysWhereItWas() {
+        val c = Course(360)
+        for (row in seen.split(";")) {
+            val (t, left, top, bottom) = row.split(" ").map { it.toFloatOrNull() }
+            c.advance(t!!.toDouble(), 118f); c.observe(t.toDouble(), listOf(Seen(left, top, bottom)))
+            if (t > 0.5f) assertEquals("$t", 374f, c.gates.single().bottom, 4f)
+        }
+    }
+}
+
 /** "Play again" drops straight into a round, which has to be noticed at any frame rate. */
 class RestartTest {
     private fun flapsAfterRestart(fps: Double): Double? {
@@ -107,8 +131,32 @@ class RestartTest {
     }
 }
 
+/** A round that starts without the "Game over" panel having been seen must be played, and counted anew. */
+class QuickRestartTest {
+    @Test fun playsOn() {
+        val p = Pilot(360, 780); val game = FakeGame(4)
+        var before = 0; var restarted = false; var planned: Double? = null; var crashes = 0
+        while (game.time < 60 && !(restarted && game.score >= 5)) {
+            val next = game.time + 1 / 60.0
+            planned?.let { if (it < next) { p.flapped(it); game.tap(it) } }
+            game.advance(next)
+            val step = p.onScene(game.glance(), next, next + 0.015)
+            if (step.crashed) crashes++
+            planned = step.flapIn?.let { next + 0.015 + it }
+            // Lets the duck fall in the first round.
+            if (!restarted && game.score >= 5) { planned = null; if (game.dead) { before = p.course.passed; game.advance(game.time + 0.01) } }
+            else if (step.tap == Pilot.Tap.FLAP) game.tap(next + 0.015)
+            if (game.panel) { game.again(); restarted = true }
+        }
+        println("counted $before, then ${p.course.passed}, crashes $crashes")
+        assertTrue("${game.score}", restarted && game.score >= 5)
+        assertTrue("${p.course.passed}", p.course.passed in 4..6)
+    }
+}
+
 class ScenerySwitchTest : PilotRuns() {
     @Test fun copesWithSunset() = check(60.0, FakeGame.Change.SUNSET, 1, 2)
+    @Test fun copesWithColours() = check(60.0, FakeGame.Change.COLOURS, 1, 2)
     @Test fun copesWithNight() = check(60.0, FakeGame.Change.NIGHT, 1, 2)
 }
 

@@ -40,5 +40,6 @@ class SightTest {
     @Test fun plain() = check(FakeGame.Change.NONE)
     @Test fun sunset() = check(FakeGame.Change.SUNSET)
     @Test fun night() = check(FakeGame.Change.NIGHT)
+    @Test fun colours() = check(FakeGame.Change.COLOURS)
     @Test fun moving() = check(FakeGame.Change.MOVING)
 }

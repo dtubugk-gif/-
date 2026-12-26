@@ -7,6 +7,8 @@ import kotlin.math.min
 class Gate(var left: Float) {
     internal val ends = ArrayDeque<Float>()
     internal val endTs = ArrayDeque<Double>()
+    /** Distances between the front and the back edge. */
+    internal val widths = ArrayList<Float>()
     internal val ts = ArrayDeque<Double>()
     internal val xs = ArrayDeque<Float>()
     internal var counted = false
@@ -14,6 +16,8 @@ class Gate(var left: Float) {
     internal var odd = 0
     /** Whether both ends have been seen where they make sense together. */
     internal var sure = false
+    /** Whether it was seen to slide while it was still in full view. */
+    internal var slides = false
     var top = 0f; internal set
     var bottom = 1e4f; internal set
     /** How fast the whole pair moves down, or up if negative. */
@@ -49,7 +53,9 @@ class Course(private val w: Int) {
     var passed = 0; private set
     private var last = -1.0
     /** Height of the latest gap; the starting value is the real game's. */
-    private var height = 156 * u
+    var height = 156 * u; private set
+    /** From the front of one pair to the front of the next. */
+    var spacing = 300 * u; private set
     private val heights = ArrayDeque<Float>()
     /** Whether something is seen where it cannot be; worth keeping the picture for later. */
     var puzzled = false; private set
@@ -66,6 +72,8 @@ class Course(private val w: Int) {
 
     fun observe(now: Double, seen: List<Seen>) {
         puzzled = false
+        // Everything moves together, so what is learned from one pair holds for the others.
+        var shift = 0f; val placed = ArrayList<Gate>()
         for (s in seen) {
             // An edge this close to the duck may just be the rest of a pair that is passing it.
             val x = s.left?.takeIf { it > 155 * u }
@@ -76,16 +84,25 @@ class Course(private val w: Int) {
                     ?: if (x > 230 * u) Gate(x).also { gates.add(it) } else continue
             if (x != null) {
                 // While the phone stutters everything lags a little, and an edge may be misread.
-                g.left += (x - g.left).coerceIn(-12 * u, 12 * u) * 0.4f
+                val d = (x - g.left).coerceIn(-12 * u, 12 * u) * 0.4f
+                g.left += d; shift += d; placed.add(g)
+                if (s.right != null && g.widths.size < 25) g.widths.add(s.right - x)
                 g.ts.addLast(now); g.xs.addLast(x)
                 while (now - g.ts.first() > 0.6) { g.ts.removeFirst(); g.xs.removeFirst() }
+                if (g.ts.size == 7) gates.lastOrNull { it.left < g.left - 100 * u }?.let { b -> (g.left - b.left).let { if (it < 500 * u) spacing += (it - spacing) * 0.3f } }
                 slope(g)?.let { if (it > 60 * u && it < 900 * u) speed += (it - speed) * 0.08f }
+            }
+            else if (s.right != null && g.widths.size >= 3) {
+                val d = (s.right - g.widths.sorted()[g.widths.size / 2] - g.left).coerceIn(-12 * u, 12 * u) * 0.4f
+                g.left += d; shift += d; placed.add(g)
             }
             val end = believe(g, s, now) ?: continue
             g.ends.addLast(end); g.endTs.addLast(now)
             while (now - g.endTs.first() > WINDOW) { g.ends.removeFirst(); g.endTs.removeFirst() }
             settle(g)
+            if (g.sure && x != null && x < 260 * u && abs(g.drift) > 15 * u) g.slides = true
         }
+        if (placed.isNotEmpty()) for (g in gates) if (g !in placed) g.left += shift / placed.size
     }
 
     /**
@@ -99,6 +116,9 @@ class Course(private val w: Int) {
         val fits = top != null && abs(high - height) < 14 * u
         if (fits) { heights.addLast(high); if (heights.size > 60) heights.removeFirst(); height = heights.sorted()[heights.size / 2] }
         else if (top != null) puzzled = true
+        // A pair that is already passing shows less and less of itself. With round ends it seems to get
+        // shorter all the time, which must not be taken for sliding.
+        if (g.sure && s.left == null && (!g.slides || abs(bottom - g.bottom - g.drift * (now - g.endTs.last()).toFloat()) > 8 * u)) return null
         if (g.ends.size >= 4) {
             val expected = g.bottom + g.drift * (now - g.endTs.last()).toFloat()
             // Baguettes do not jump; only believe it if it keeps saying so.

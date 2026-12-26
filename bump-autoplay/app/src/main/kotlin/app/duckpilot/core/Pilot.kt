@@ -25,6 +25,8 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
     private var phaseSince = 0.0
     private var lastTap = -10.0
     private var lastDuck = -10.0
+    /** When the duck was last seen anywhere but on the ground, where it only lies after a crash. */
+    private var offGround = 0.0
     private var tries = 0
     private var oddFrames = 0
     private val recent = ArrayDeque<Pair<Double, Float>>()
@@ -99,6 +101,7 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
                     tries = 0; recent.clear()
                     if (physics.lastFlapSeen <= phaseSince) physics.restart()
                     course.restartCount()
+                    offGround = shot
                     enter(Phase.PLAYING, shot)
                 } else if (shot - phaseSince > 1.4 && now - lastTap > pause(1.4)) {
                     tries++; lastTap = now
@@ -111,7 +114,13 @@ class Pilot(private val w: Int, private val h: Int, start: Params = Params.guess
         if (phase != Phase.PLAYING) return idle()
 
         // Taps that do nothing mean the duck has hit something; the panel comes up shortly.
-        if (physics.ignoredTaps >= 8) return idle()
+        // Should it not be recognised, or the user be quicker, a new round is noticed like the first one.
+        if (!s.duckVisible || s.duckY < s.floorY - 12 * h / 780f) offGround = shot
+        if (physics.ignoredTaps >= 8 || shot - offGround > 0.3) {
+            forget()
+            enter(Phase.WAITING, shot)
+            return idle(crashed = true)
+        }
 
         val p = physics.params
         val age = (now - shot).toFloat().coerceIn(0f, 0.15f) + p.latency
