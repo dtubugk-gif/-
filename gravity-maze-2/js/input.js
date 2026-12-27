@@ -15,11 +15,12 @@
   const turn = (x, y) => { const o = (root.screen && screen.orientation && screen.orientation.angle) || root.orientation || 0; return o === 90 ? [y, -x] : o === -90 || o === 270 ? [-y, x] : o === 180 ? [-x, -y] : [x, y]; };
   let last = 0, tx = 0, ty = 0; const keys = {};
   function onOrient(e) { if (e.beta === null || e.gamma === null || e.beta === undefined) return; I.live = true; last = performance.now(); I.raw = [e.beta, e.gamma]; const l = I.lean(e.beta, e.gamma, I.flat);[tx, ty] = turn(l[0], l[1]); }
+  const perm = root.claude && claude.use ? Promise.resolve(claude.use('permissions')).catch(() => null) : null; // asked for early, so the first tap does not wait
   let bound = false; I.fresh = () => I.live && performance.now() - last < 4000;
   // must be called from a tap. Resolves to true when the phone really sends its tilt.
   I.start = async () => {
     try {
-      if (root.claude && claude.use) { const p = await Promise.race([claude.use('permissions'), new Promise(r => setTimeout(r, 1500))]); if (p && p.request) { try { const st = p.state ? await p.state('motion') : ''; if (st === 'unavailable') return false; if (st !== 'granted') { I.asking && I.asking(); await p.request(['motion']); } } catch (e) { /* refused */ } } }
+      if (perm) { const p = await Promise.race([perm, new Promise(r => setTimeout(r, 1500))]); if (p && p.request) { try { const st = p.state ? await p.state('motion') : ''; if (st === 'unavailable') return false; if (st !== 'granted') { I.asking && I.asking(); await p.request(['motion']); } } catch (e) { /* refused */ } } }
       if (typeof DeviceOrientationEvent === 'undefined') return false; if (DeviceOrientationEvent.requestPermission && !I.live) { await DeviceOrientationEvent.requestPermission().catch(() => ''); } // whatever it answers, what counts is whether tilt arrives
     } catch (e) { return false; }
     if (!bound) { bound = true; root.addEventListener('deviceorientation', onOrient); }
