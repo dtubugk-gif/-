@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Glassfall</title>
+<meta name="claude:search" content="Glassfall is a 3D marble run logic puzzle game. Place and turn coloured glass towers on a sunlit board so a falling marble rolls from the start tower into the goal dish. It has 60 puzzles in six chapters, daily and endless puzzles, and a workshop for building your own. It plays like tower and marble maze board games such as Gravity Maze.">
+<meta name="theme-color" content="#ffab73">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Gabarito:wght@500;600;800;900&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg width="0" height="0" class="defs" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5 8 12l6.5 7"/></symbol>
+  <symbol id="i-undo" viewBox="0 0 24 24"><path d="M8.5 5 4.5 9l4 4"/><path d="M5 9h9a5 5 0 0 1 0 10H9"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 24 24"><path d="M5 7h14M10 7V4.5h4V7M7 7l1 12.5h8L17 7"/></symbol>
+  <symbol id="i-hint" viewBox="0 0 24 24"><path d="M9 16.5c0-2-3-3.3-3-7a6 6 0 0 1 12 0c0 3.7-3 5-3 7z"/><path d="M9.7 20h4.6"/></symbol>
+  <symbol id="i-on" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18.3 6.5a8 8 0 0 1 0 11"/></symbol>
+  <symbol id="i-off" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="m16 9.5 5 5m0-5-5 5"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><path d="M8.5 9a3.5 3.5 0 1 1 5 3.2c-1 .5-1.5 1.2-1.5 2.3"/><path d="M12 18.2v.1"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="11" width="13" height="9" rx="2.5"/><path d="M8.5 11V8a3.5 3.5 0 0 1 7 0v3"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="m12 2.5 2.8 6.1 6.7.8-5 4.5 1.4 6.6L12 17.2l-5.9 3.3 1.4-6.6-5-4.5 6.7-.8z"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+</svg>
+
+<canvas id="view" tabindex="0" aria-label="Game board. Arrow keys move, Enter places or lifts a tower, R turns it, Space drops the marble."></canvas>
+<p id="live" class="sr" aria-live="polite"></p>
+
+<main id="home" class="screen">
+  <div class="plaque"><h1 aria-label="Glassfall"></h1><p>Stand the towers. Drop the marble.</p></div>
+  <div class="menu">
+    <button id="play" class="go"><b>Play</b><small id="playSub"></small></button>
+    <div class="tiles">
+      <button id="mLevels"><b>Puzzles</b><small id="sLevels"></small></button>
+      <button id="mDaily"><b>Daily</b><small id="sDaily"></small></button>
+      <button id="mEndless"><b>Endless</b><small>Four difficulties</small></button>
+      <button id="mShop"><b>Workshop</b><small>Build your own</small></button>
+    </div>
+    <div class="links"><button id="mMarbles">Marbles</button><button id="mGuide">How to play</button><button id="mSound"></button><claude-share hidden><button>Share</button></claude-share></div>
+  </div>
+</main>
+
+<section id="game" hidden aria-label="Puzzle">
+  <header>
+    <button class="ic" id="gBack" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+    <div class="name"><b id="gName"></b><small id="gSub"></small></div>
+    <button class="ic" id="gGuide" aria-label="How to play"><svg><use href="#i-help"/></svg></button>
+    <button class="ic" id="gSound" aria-label="Sound"><svg><use href="#i-on"/></svg></button>
+  </header>
+  <p id="say" role="status"></p>
+  <div id="dock">
+    <div class="acts">
+      <button class="ic" id="aUndo" aria-label="Undo"><svg><use href="#i-undo"/></svg></button>
+      <button class="ic" id="aClear" aria-label="Take all towers back"><svg><use href="#i-clear"/></svg></button>
+      <button class="ic" id="aHint" aria-label="Hint: place one tower for me"><svg><use href="#i-hint"/></svg></button>
+      <button class="ic wide" id="aShare" hidden>Share</button>
+      <button class="ic wide" id="aLoad" hidden>Load</button>
+    </div>
+    <div id="tray" role="group" aria-label="Towers to place"></div>
+    <button id="drop" class="go">Drop</button>
+  </div>
+</section>
+
+<section id="win" hidden aria-label="Solved">
+  <div class="stars" id="wStars"></div>
+  <h2 id="wTitle"></h2><p id="wText"></p>
+  <div class="row"><button id="wAgain" class="soft">Again</button><button id="wNext" class="go">Next</button></div>
+</section>
+
+<section id="sheet" class="screen" hidden role="dialog" aria-modal="true" aria-labelledby="shTitle">
+  <header><button class="ic" id="shBack" aria-label="Close"><svg><use href="#i-back"/></svg></button><h2 id="shTitle"></h2><span id="shNote"></span></header>
+  <div id="shBody"></div>
+</section>
+
+<noscript>Glassfall needs JavaScript.</noscript>
+<script src="vendor/three.min.js"></script>
+<script src="js/engine.js"></script>
+<script src="js/track.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/world.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
