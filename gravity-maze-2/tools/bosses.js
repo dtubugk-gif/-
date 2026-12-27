@@ -1,0 +1,2 @@
+require('../js/sim.js');require('../js/boss.js');require('../js/robot.js');require('../js/levels.js');
+const {Levels,robotPlay}=globalThis;for(let w=+process.argv[2]||0;w<(+process.argv[3]||10);w++){let r=[];for(let k=0;k<4;k++){const m=Levels.arena(w);globalThis.__k=k;const o=robotPlay(m,{limit:150,hearts:30,t0:k*1.7});r.push((o.won?'won':'NO')+' hits '+o.sim.boss.hits+' '+o.time.toFixed(0)+'s')}console.log(w,r.join(' | '))}

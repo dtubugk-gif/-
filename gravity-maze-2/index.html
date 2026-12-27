@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<title>Gravity Maze 2</title>
+<meta name="claude:search" content="A Hebrew marble maze game played by tilting the phone. The player rolls a ball through 200 three-dimensional mazes in ten worlds, with holes, ice, fire, wind, portals, keys and ten monster fights, plus a daily maze and an endless run. Bright floating boards over animated skies. Also known as: labyrinth, tilt ball game, גרביטי מייז, מבוך כדור.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,user-scalable=no">
+<meta name="theme-color" content="#6b3710">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="view" aria-label="לוח המשחק"></canvas>
+<div id="flash"></div>
+<div id="pops" aria-hidden="true"></div>
+<div id="stick" hidden><i></i></div>
+
+<main id="home">
+  <header><button id="bSet" class="sq" aria-label="הגדרות"><svg><use href="#i-gear"/></svg></button><span class="purse" title="מטבעות"><svg><use href="#i-coin"/></svg><b id="coins">0</b></span></header>
+  <h1 dir="ltr"><span>Gravity</span> <span>Maze<em>2</em></span></h1>
+  <p id="load">טוענים את העולמות…</p>
+  <div class="deck" id="deck" hidden>
+    <button id="bPlay" class="go"><b>שחקו</b><small id="playAt"></small></button>
+    <nav><button id="bMap"><svg><use href="#i-map"/></svg>עולמות</button><button id="bSkin"><svg><use href="#i-ball"/></svg>כדורים</button><button id="bDay"><svg><use href="#i-day"/></svg>מבוך יומי<i id="dayDot" hidden></i></button><button id="bRun"><svg><use href="#i-run"/></svg>אינסוף</button></nav>
+  </div>
+</main>
+
+<section id="hud" hidden>
+  <button id="bPause" class="sq" aria-label="השהיה"><svg><use href="#i-pause"/></svg></button>
+  <div id="mid"><b id="hName"></b><span id="hTime" dir="ltr">0:00</span></div>
+  <div id="hStars" role="img" aria-label="כוכבים"><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg></div>
+  <div id="hBoss" hidden><div class="hp"><i></i></div><div id="hearts"></div></div>
+</section>
+<button id="bHint" hidden><svg><use href="#i-bulb"/></svg>הראו לי את הדרך</button>
+<p id="tip" hidden></p>
+<div id="big" aria-live="assertive" hidden></div>
+
+<section id="map" class="page" hidden><header><button class="sq back" aria-label="חזרה"><svg><use href="#i-back"/></svg></button><h2>עולמות</h2><span class="purse star"><svg><use href="#i-star"/></svg><b id="allStars">0</b></span></header><div id="worlds"></div></section>
+<section id="shop" class="page" hidden><header><button class="sq back" aria-label="חזרה"><svg><use href="#i-back"/></svg></button><h2>כדורים</h2><span class="purse"><svg><use href="#i-coin"/></svg><b id="coins2">0</b></span></header><div id="stage"><canvas id="spin" width="200" height="200"></canvas><div><h3 id="skName"></h3><p id="skRare"></p><button id="skBuy" class="go small"></button></div></div><div id="skins"></div></section>
+
+<div id="sheet" class="veil" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="shT">
+  <div id="shStars" hidden><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg><svg><use href="#i-star"/></svg></div>
+  <canvas id="shBall" width="150" height="150" hidden></canvas>
+  <h2 id="shT"></h2><p id="shP"></p><dl id="shD" hidden></dl><div id="shB"></div>
+</div></div>
+<div id="set" class="veil" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="seT"><h2 id="seT">הגדרות</h2>
+  <fieldset><legend>איך מזיזים את הכדור</legend><div class="two"><button id="cTilt"><svg><use href="#i-tilt"/></svg>הטיית הטלפון</button><button id="cTouch"><svg><use href="#i-finger"/></svg>אצבע על המסך</button></div></fieldset>
+  <button id="cLevel" class="wide">כיול: ככה זה ישר</button>
+  <label class="row" for="sens">רגישות<input id="sens" type="range" min="0.6" max="1.7" step="0.05"></label>
+  <label class="row" for="oSnd">צלילים<input id="oSnd" type="checkbox"></label><label class="row" for="oMus">מוזיקה<input id="oMus" type="checkbox"></label><label class="row" for="oVib">רטט<input id="oVib" type="checkbox"></label><label class="row" for="oGho">כדור רפאים של השיא<input id="oGho" type="checkbox"></label>
+  <button id="seX" class="go small">סיימתי</button></div></div>
+<div id="level" class="veil" hidden><div class="card" role="dialog" aria-modal="true" aria-labelledby="lvT"><h2 id="lvT">איפה זה ישר?</h2><p>החזיקו את הטלפון איך שנוח לכם. כשתלחצו, זה יהיה המצב הישר. הוא לא ישתנה עד שתבחרו לכייל שוב.</p><div id="dial"><i></i></div><button id="lvGo" class="go small">ככה זה ישר</button></div></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+<symbol id="i-gear" viewBox="0 0 24 24"><path fill="currentColor" d="M10.2 2h3.6l.5 2.6 1.9.8 2.2-1.5 2.5 2.5-1.5 2.2.8 1.9 2.6.5v3.6l-2.6.5-.8 1.9 1.5 2.2-2.5 2.5-2.2-1.5-1.9.8-.5 2.6h-3.6l-.5-2.6-1.9-.8-2.2 1.5-2.5-2.5 1.5-2.2-.8-1.9L1.2 14v-3.6l2.6-.5.8-1.9L3.100 5.900l2.500-2.500 2.200 1.500 1.900-.8zM12 8.300a3.700 3.700 0 1 0 0 7.400 3.700 3.700 0 0 0 0-7.400z"/></symbol>
+<symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#e08a00"/><circle cx="12" cy="11" r="9.500" fill="#ffc928"/><circle cx="12" cy="11" r="6.300" fill="none" stroke="#e79a08" stroke-width="2"/></symbol>
+<symbol id="i-star" viewBox="0 0 24 24"><path fill="currentColor" stroke="currentColor" stroke-width="2.400" stroke-linejoin="round" d="M12 3.200l2.700 5.600 6.100.8-4.500 4.200 1.100 6.100L12 17l-5.400 2.900 1.100-6.100L3.200 9.600l6.100-.8z"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path stroke="currentColor" stroke-width="4.500" stroke-linecap="round" d="M8 6v12M16 6v12"/></symbol>
+<symbol id="i-back" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="3.500" stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round" d="M4 4h16v16H4V9h11v6H9"/></symbol>
+<symbol id="i-ball" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.800" fill="none" stroke="currentColor" stroke-width="2.800"/><path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" d="M7.800 11a4.600 4.600 0 0 1 3.200-3.300"/></symbol>
+<symbol id="i-day" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.800" stroke-linecap="round" stroke-linejoin="round" d="M4 6h16v14H4zM4 10.500h16M8.500 3v4M15.500 3v4"/></symbol>
+<symbol id="i-run" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.900" stroke-linecap="round" d="M12 12c-2-3-3.600-4.500-5.700-4.500a4.500 4.500 0 1 0 0 9c2.100 0 3.700-1.500 5.700-4.500s3.600-4.500 5.700-4.500a4.500 4.500 0 1 1 0 9c-2.100 0-3.700-1.500-5.700-4.500z"/></symbol>
+<symbol id="i-bulb" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M9 17.500h6M10 21h4M8.500 14.500a6 6 0 1 1 7 0z"/></symbol>
+<symbol id="i-lock" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.800" stroke-linejoin="round" d="M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3"/></symbol>
+<symbol id="i-crown" viewBox="0 0 24 24"><path fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linejoin="round" d="M4 18h16l1-10-5 4-4-7-4 7-5-4z"/></symbol>
+<symbol id="i-heart" viewBox="0 0 24 24"><path fill="currentColor" d="M12 21C5 15.500 2.500 12 2.500 8.500A5 5 0 0 1 12 6a5 5 0 0 1 9.500 2.500C21.500 12 19 15.500 12 21z"/></symbol>
+<symbol id="i-boss" viewBox="0 0 24 24"><path fill="currentColor" fill-rule="evenodd" d="M4 3l4 3a10 10 0 0 1 8 0l4-3v6a8.500 8.500 0 1 1-16 0zM8.500 10a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zm7 0a1.900 1.900 0 1 0 0 3.800 1.900 1.900 0 0 0 0-3.800zM8 16.500c2.500 2 5.500 2 8 0z"/></symbol>
+<symbol id="i-tilt" viewBox="0 0 24 24"><rect x="7.500" y="4" width="9" height="16" rx="2" transform="rotate(22 12 12)" fill="none" stroke="currentColor" stroke-width="2.600"/><path fill="none" stroke="currentColor" stroke-width="2.400" stroke-linecap="round" d="M3 9c.4-2.400 1.500-4 3.500-5M21 15c-.4 2.400-1.500 4-3.500 5"/></symbol>
+<symbol id="i-finger" viewBox="0 0 24 24"><path fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round" stroke-linejoin="round" d="M9 12V5a2 2 0 0 1 4 0v6l5 1.500c1.500.5 2 1.500 1.700 3L18.500 21H10l-4.500-6c-1-1.500 1-3 2.300-1.800z"/></symbol>
+</defs></svg>
+
+<script src="vendor/three.min.js"></script>
+<script src="js/seeds.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/boss.js"></script>
+<script src="js/robot.js"></script>
+<script src="js/levels.js"></script>
+<script src="js/skins.js"></script>
+<script src="js/worlds.js"></script>
+<script src="js/view.js"></script>
+<script src="js/input.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/game.js"></script>
+</body>
+</html>
