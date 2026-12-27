@@ -4,6 +4,8 @@
   'use strict';
   const WORLDS = ['ענבר', 'אורורה', 'לבה', 'סופה', 'תהום', 'מקדש', 'זוהר', 'צללים', 'ליבה', 'אינסוף'], PER = 20, N = 200;
   const rng = seed => () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  // Browsers differ in the last digit of Math.hypot and in how sort() calls back. So: only sqrt here, and never a random number inside a sort.
+  const hypot = (x, y) => Math.sqrt(x * x + y * y);
   const DX = [1, 0, -1, 0], DY = [0, 1, 0, -1], SIDE = .17;
 
   // board outlines: true where there is floor. u and v run from -1 to 1
@@ -66,7 +68,7 @@
     // carve
     const seen = new Uint8Array(W * Hh), stack = []; const visit = c => { if (seen[c]) return; seen[c] = 1; stack.push(c); for (let d = 0; d < 4; d++) { const e = step(m, c, d); if (e >= 0 && !walled(m, c, d)) visit(e); } };
     const mx = c => (W - 1 - c % W) + (c / W | 0) * W; let last = -1;
-    const order = c => { let l = shuffle([0, 1, 2, 3]); if (build === 'snake') l.sort((a, b) => (a % 2) - (b % 2) + (rnd() < .18 ? int(3) - 1 : 0)); if (build === 'spiral' && last >= 0) l.sort((a, b) => (b === last) - (a === last)); return l; };
+    const order = c => { let l = shuffle([0, 1, 2, 3]); if (build === 'snake') { const k = [0, 1, 2, 3].map(d => d % 2 + (rnd() < .3 ? rnd() * 2.4 - 1.2 : 0)); l.sort((a, b) => k[a] - k[b]); } if (build === 'spiral' && last >= 0) l.sort((a, b) => (b === last) - (a === last)); return l; };
     const first = build === 'spiral' ? cells[0] : cells[int(cells.length)]; visit(first);
     while (stack.length) { const i = rnd() < .88 ? stack.length - 1 : int(stack.length), c = stack[i]; let go = false; for (const d of order(c)) { const e = step(m, c, d); if (e < 0 || seen[e]) continue; if (build === 'mirror' && rnd() < .15) continue; setWall(m, c, d, 0); last = d; visit(e); go = true; break; } if (!go && !order(c).some(d => { const e = step(m, c, d); return e >= 0 && !seen[e]; })) stack.splice(i, 1); }
     if (build === 'mirror') { // copy the left half to the right half, then make sure that both are joined
@@ -110,11 +112,11 @@
     }
 
     // stars: three corners of the maze that you would not pass anyway
-    const D2 = dist(S), all = m.portals.length || m.pads.length || m.gates.length; const starAt = []; const cand = cells.filter(c => free(c) && !on[c]); for (let i = 0; i < 3; i++) { let b = -1, bs = -1; for (const c of cand) { if (used[c]) continue; const p = mid(m, c); let s = opens(c).length === 1 ? 3 : 0; let dd = 9; for (const q of starAt.concat([m.start, m.goal])) dd = Math.min(dd, Math.hypot(p[0] - q[0], p[1] - q[1])); s += dd * 1.3 + rnd() * 2; if (s > bs) { bs = s; b = c; } } if (b < 0) { const l = cells.filter(free); if (!l.length) return null; b = l[int(l.length)]; } used[b] = 1; starAt.push(mid(m, b)); } m.stars = starAt;
+    const D2 = dist(S), all = m.portals.length || m.pads.length || m.gates.length; const starAt = []; const cand = cells.filter(c => free(c) && !on[c]); for (let i = 0; i < 3; i++) { let b = -1, bs = -1; for (const c of cand) { if (used[c]) continue; const p = mid(m, c); let s = opens(c).length === 1 ? 3 : 0; let dd = 9; for (const q of starAt.concat([m.start, m.goal])) dd = Math.min(dd, hypot(p[0] - q[0], p[1] - q[1])); s += dd * 1.3 + rnd() * 2; if (s > bs) { bs = s; b = c; } } if (b < 0) { const l = cells.filter(free); if (!l.length) return null; b = l[int(l.length)]; } used[b] = 1; starAt.push(mid(m, b)); } m.stars = starAt;
 
     // timed doors, wind, fire, ice and falling tiles go on the corridors
     const cor = shuffle(cells.filter(c => free(c) && straight(c) >= 0)), pcor = cor.filter(c => on[c]).concat(cor.filter(c => !on[c])); const take = test => { const i = pcor.findIndex(c => free(c) && test(c)); if (i < 0) return -1; const c = pcor[i]; used[c] = 1; return c; };
-    const away = c => { const p = mid(m, c); return Math.hypot(p[0] - m.start[0], p[1] - m.start[1]) > 1.8; };
+    const away = c => { const p = mid(m, c); return hypot(p[0] - m.start[0], p[1] - m.start[1]) > 1.8; };
     for (let i = 0; i < rc.doors; i++) { const c = take(away); if (c < 0) break; const [x, y] = mark(c), v = straight(c) % 2; m.doors.push({ x0: x - (v ? .43 : .12), x1: x + (v ? .43 : .12), y0: y - (v ? .12 : .43), y1: y + (v ? .12 : .43), per: 2.6 + rnd() * 1.2, ph: rnd() * 3, up: .5 }); }
     for (let i = 0; i < rc.vents; i++) { const c = take(away); if (c < 0) break; const [x, y] = mark(c); m.vents.push({ x, y, per: 2.8 + rnd() * .8, on: 1, ph: rnd() * 3 }); }
     let tries = 0; for (let i = 0; i < rc.boosts; i++) { const c = take(c => { const d = straight(c); return away(c) && [d, (d + 2) % 4].some(k => { const e = step(m, c, k), f = e < 0 ? -1 : step(m, e, k); return f >= 0 && !walled(m, e, k) && !used[e]; }); }); if (c < 0) break; const s = straight(c), dir = [s, (s + 2) % 4].find(k => { const e = step(m, c, k), f = e < 0 ? -1 : step(m, e, k); return f >= 0 && !walled(m, e, k) && !used[e]; }), [x, y] = mark(c); m.boosts.push({ x, y, dx: DX[dir], dy: DY[dir] }); if (trapFree(m)) used[step(m, c, dir)] = 1; else { m.boosts[m.boosts.length - 1].dx *= -1; m.boosts[m.boosts.length - 1].dy *= -1; const f = step(m, c, (dir + 2) % 4); if (trapFree(m) && f >= 0 && !walled(m, f, (dir + 2) % 4) && !used[f]) used[f] = 1; else { m.boosts.pop(); tries++ < 14 && i--; } } }
@@ -123,11 +125,11 @@
     for (let i = 0; i < rc.ice; i++) { const s = cells[int(cells.length)], q = [s]; let n = 0; const max = 3 + int(4), was = new Set(); while (q.length && n < max) { const c = q.shift(); if (was.has(c) || c === S) continue; was.add(c); m.ice[c] = 1; n++; for (const d of shuffle(opens(c))) q.push(step(m, c, d)); } }
 
     // holes: against a wall, so there is always a safe line on the other side
-    const okHole = c => { const p = mid(m, c); return free(c) && away(c) && !m.crumble.some(k => k[0] + k[1] * W === c) && !m.holes.some(h => Math.hypot(h[0] - p[0], h[1] - p[1]) < 1.02); }; let left = rc.holes - m.holes.length;
+    const okHole = c => { const p = mid(m, c); return free(c) && away(c) && !m.crumble.some(k => k[0] + k[1] * W === c) && !m.holes.some(h => hypot(h[0] - p[0], h[1] - p[1]) < 1.02); }; let left = rc.holes - m.holes.length;
     for (const c of shuffle(cells.slice())) { if (left <= 0) break; if (!okHole(c)) continue; const o = opens(c), [x, y] = mid(m, c); if (o.length === 1 && rnd() < rc.dead) { m.holes.push([x, y]); used[c] = 1; left--; continue; } if (o.length === 1 || o.length === 4) continue; const w = [0, 1, 2, 3].filter(d => !o.includes(d)); let hx = 0, hy = 0; if (o.length === 2 && straight(c) < 0) for (const d of w) { hx += DX[d]; hy += DY[d]; } else { const d = w[int(w.length)]; hx = DX[d]; hy = DY[d]; } m.holes.push([x + hx * SIDE, y + hy * SIDE]); used[c] = 1; left--; }
 
     if (cells.length > 85) { const i = Math.round(path.length * .5); let c = path.length ? path.slice(Math.max(1, i - 4), i + 5).find(free) : undefined; if (c === undefined) c = cells.filter(c => free(c) && D2[c] > 3)[0]; if (c !== undefined) { used[c] = 1; m.check = mid(m, c); } }
-    if (m.dark) { const l = shuffle(cells.filter(free)); for (const c of l) { const p = mid(m, c); if (m.lamps.length < 5 && opens(c).length < 4 && !m.lamps.concat([m.start]).some(q => Math.hypot(q[0] - p[0], q[1] - p[1]) < 3)) { const w = [0, 1, 2, 3].filter(d => !opens(c).includes(d)); if (!w.length) continue; m.lamps.push([p[0] + DX[w[0]] * .5, p[1] + DY[w[0]] * .5]); } } }
+    if (m.dark) { const l = shuffle(cells.filter(free)); for (const c of l) { const p = mid(m, c); if (m.lamps.length < 5 && opens(c).length < 4 && !m.lamps.concat([m.start]).some(q => hypot(q[0] - p[0], q[1] - p[1]) < 3)) { const w = [0, 1, 2, 3].filter(d => !opens(c).includes(d)); if (!w.length) continue; m.lamps.push([p[0] + DX[w[0]] * .5, p[1] + DY[w[0]] * .5]); } } }
     const branch = cells.filter(c => (free(c) || used[c] === 3) && !m.holes.some(h => (h[0] | 0) + (h[1] | 0) * W === c)); const want = Math.min(26, Math.round(cells.length * .28)); let c0 = shuffle(branch.slice()), n = 0; const got = new Set(); while (n < want && c0.length) { let c = c0.pop(); for (let j = 0; j < 4 && c >= 0 && n < want; j++) { if (got.has(c) || !branch.includes(c)) break; got.add(c); m.coins.push(mid(m, c)); n++; const o = opens(c).map(d => step(m, c, d)).filter(e => !got.has(e)); c = o.length ? o[int(o.length)] : -1; } }
     if (!trapFree(m)) return null; m.cells = cells.length; m.len = path.length; return m;
   }

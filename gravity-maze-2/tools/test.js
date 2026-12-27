@@ -8,6 +8,11 @@ if (world !== undefined) { for (let i = +world * 20; i < +world * 20 + 20; i++) 
 else {
   for (let i = 0; i < 200; i++) { const m = Levels.get(i); ok(m && m.start && (m.goal || m.boss), 'level exists ' + i); ok(m.boss || m.stars.length === 3, 'three stars ' + i); ok(m.boss || m.par >= 8, 'target time ' + i); ok(!m.holes.some(h => Math.hypot(h[0] - m.start[0], h[1] - m.start[1]) < .7), 'no hole under the start ' + i); }
   ok(JSON.stringify(Levels.get(57).stars) === JSON.stringify(Levels.get(57).stars), 'the same level every time'); ok(LEVEL_SEEDS.extra.length > 300, 'mazes for the daily and endless games');
+  { // browsers sort in different orders and round hypot differently. The mazes must not care, or players get mazes nobody checked
+    const text = m => JSON.stringify(m, (k, v) => v && v.buffer ? Array.from(v) : v), all = () => { const o = []; for (let i = 0; i < 200; i++) o.push(text(Levels.get(i))); for (const e of LEVEL_SEEDS.extra) o.push(text(Levels.remix(e[0], e[1], e[2]))); return o; }, a = all(), sort = Array.prototype.sort, hyp = Math.hypot;
+    Array.prototype.sort = function (f) { for (let i = 1; i < this.length; i++) for (let j = i; j > 0 && f(this[j], this[j - 1]) < 0; j--) [this[j], this[j - 1]] = [this[j - 1], this[j]]; return this; }; Math.hypot = (...v) => hyp(...v) * (1 + 2e-16);
+    const b = all(); Array.prototype.sort = sort; Math.hypot = hyp; ok(a.every((x, i) => x === b[i]), 'every browser builds the same mazes');
+  }
   for (const i of [0, 9, 26, 47, 66, 88, 109, 127, 145, 166, 191, 19, 99]) { const m = Levels.get(i), r = robotPlay(m, { limit: 120 }); ok(r.won, 'robot finishes ' + i); ok(m.boss || r.stars === 3, 'robot finds the stars ' + i); }
   const roll = (tx, ty, sec) => { const m = Levels.make({ w: 0, n: 6, seed: 5 }) || Levels.get(6), s = new Sim(Object.assign(m, { holes: [] }), {}); for (let i = 0; i < sec * 240; i++) s.step(tx, ty); return s; };
   const s = roll(.3, 0, 8); ok(Math.hypot(s.b.vx, s.b.vy) < .05, 'the ball rests against a wall'); ok(Math.abs(s.b.z - K.R) < .002, 'and stays on the floor', s.b.z); ok(roll(0, 0, 3).b.vx === 0, 'a level board does not move the ball');
